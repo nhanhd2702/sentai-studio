@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.next-*/
+out/
+data/*
+!data/squads.default.json
+.superpowers/
+*.log
+.DS_Store
+Thumbs.db
+next-env.d.ts
