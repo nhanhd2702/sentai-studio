@@ -19,8 +19,8 @@ export const DANGER_PATTERNS = [
   },
   {
     key: 'remove_item_force',
-    label: 'Recursive force delete (PowerShell)',
-    pattern: /\b(?:Remove-Item|ri|del|rd|rmdir)\b[^\n;]*(?:-(?:Recurse|r)\b[^\n;]*-(?:Force|fo)\b|-(?:Force|fo)\b[^\n;]*-(?:Recurse|r)\b)/i,
+    label: 'Recursive force delete (PowerShell/CMD)',
+    pattern: /(?:\b(?:Remove-Item|ri|del|rd|rmdir)\b[^\n;&|]*(?:-(?:Recurse|r)\b[^\n;&|]*-(?:Force|fo)\b|-(?:Force|fo)\b[^\n;&|]*-(?:Recurse|r)\b))|(?:\b(?:rd|rmdir)\b(?=[^\n;&|]*(?:\s|\/q)\/s(?=\s|\/|$))(?=[^\n;&|]*(?:\s|\/s)\/q(?=\s|\/|$)))|(?:\bdel\b(?=[^\n;&|]*(?:\s|\/[fq])\/s(?=\s|\/|$))(?=[^\n;&|]*(?:\s|\/[sq])\/f(?=\s|\/|$)))/i,
   },
   {
     key: 'git_reset_hard',
@@ -87,7 +87,9 @@ function collectCandidates(payload) {
 
   const toolInput = payload.tool_input ?? payload.toolInput;
   const candidates = [];
-  if (toolInput && typeof toolInput === 'object') {
+  if (typeof toolInput === 'string') {
+    candidates.push(toolInput);
+  } else if (toolInput && typeof toolInput === 'object') {
     for (const key of ['CommandLine', 'command', 'cmd']) {
       if (typeof toolInput[key] === 'string') candidates.push(toolInput[key]);
     }

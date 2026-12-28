@@ -1,5 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,6 +99,14 @@ describe('safety, vault & windows telemetry', () => {
     assert.equal(DANGER_PATTERNS.length, 12);
     assert.ok(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rm -rf /tmp/x' } }));
     assert.ok(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'Remove-Item -Recurse -Force C:\\temp' } }));
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rd /s /q C:\\temp\\x' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rmdir /s /q dir' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'del /f /s /q *' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rd /s/q C:\\temp\\x' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'del /f/q/s *' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: 'rd /s /q C:\\temp\\str' }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rmdir C:\\app\\src' } }), null);
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'del /q temp.log' } }), null);
     assert.ok(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'git reset --hard HEAD~1' } }));
     assert.ok(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'git push --force origin main' } }));
     assert.ok(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'git clean -fd' } }));
@@ -173,6 +182,63 @@ describe('safety, vault & windows telemetry', () => {
       assert.equal(detail.turns[0].text, 'Thiết kế biệt đội siêu nhân');
       assert.equal(detail.turns[1].text, 'Đã sẵn sàng.');
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('vault skips locked/unreadable transcript, keeps index compact, and searches body text via gzip', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sentai-vault-fix1-'));
+    const brain = path.join(tmp, 'brain');
+    const badSid = '00000000-0000-0000-0000-000000000001';
+    const goodSid = '00000000-0000-0000-0000-000000000002';
+    const badLogDir = path.join(brain, badSid, '.system_generated', 'logs');
+    const goodLogDir = path.join(brain, goodSid, '.system_generated', 'logs');
+    fs.mkdirSync(badLogDir, { recursive: true });
+    fs.mkdirSync(goodLogDir, { recursive: true });
+    const badFile = path.join(badLogDir, 'transcript.jsonl');
+    const uniqueBodyPhrase = 'Nội dung mật mã phương Đông';
+    fs.writeFileSync(badFile, JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-28T10:00:00Z', content: '<USER_REQUEST>Locked</USER_REQUEST>' }) + '\n');
+    fs.writeFileSync(path.join(goodLogDir, 'transcript.jsonl'),
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-28T10:01:00Z', content: '<USER_REQUEST>Tiêu đề ngắn</USER_REQUEST>' }) + '\n' +
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-28T10:01:05Z', content: uniqueBodyPhrase }) + '\n'
+    );
+
+    const locker = spawn('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `$fs = [System.IO.File]::Open('${badFile.replace(/'/g, "''")}', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('LOCKED'); [Console]::Out.Flush(); [Console]::In.ReadLine() | Out-Null; $fs.Close()`
+    ], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+
+    try {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('lock helper timed out')), 5000);
+        locker.stdout.once('data', () => { clearTimeout(timer); resolve(); });
+        locker.once('error', (err) => { clearTimeout(timer); reject(err); });
+        locker.once('exit', (code) => { clearTimeout(timer); reject(new Error(`lock helper exited early: ${code}`)); });
+      });
+
+      const vaultDir = path.join(tmp, 'vault');
+      const vault = createVault({ dir: vaultDir, brainDirs: () => [brain] });
+      assert.equal(await vault.scan(), 1);
+
+      const rawIndex = fs.readFileSync(path.join(vaultDir, 'index.json'), 'utf8');
+      assert.equal(rawIndex.includes('\n'), false);
+      assert.equal(rawIndex.includes('searchText'), false);
+      assert.equal(rawIndex.includes('mat ma phuong dong'), false);
+      assert.equal(rawIndex.includes(uniqueBodyPhrase), false);
+
+      const foundBody = await vault.search('mat ma phuong dong');
+      assert.equal(foundBody.length, 1);
+      assert.equal(foundBody[0].sid, goodSid);
+
+      const foundTitle = await vault.search('tieu de ngan');
+      assert.equal(foundTitle.length, 1);
+      assert.equal(foundTitle[0].sid, goodSid);
+    } finally {
+      await new Promise((resolve) => {
+        if (locker.exitCode !== null) return resolve();
+        locker.once('exit', () => resolve());
+        locker.stdin.end('\n');
+      });
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

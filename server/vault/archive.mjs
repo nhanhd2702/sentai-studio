@@ -207,7 +207,7 @@ export function createVault({
     const items = Array.from(map.values()).sort(
       (a, b) => (b.lastAt - a.lastAt) || (b.mtimeMs - a.mtimeMs) || b.sid.localeCompare(a.sid)
     );
-    await writeFileAtomic(indexPath, JSON.stringify({ items }, null, 2));
+    await writeFileAtomic(indexPath, JSON.stringify({ items }));
   }
 
   function gzPath(sid) {
@@ -245,39 +245,38 @@ export function createVault({
           continue;
         }
 
-        const parsed = await readTranscript(transcriptPath);
-        if (parsed.turns.length === 0) continue;
+        try {
+          const parsed = await readTranscript(transcriptPath);
+          if (parsed.turns.length === 0) continue;
 
-        const payload = {
-          sid,
-          cwd: parsed.cwd,
-          title: parsed.title,
-          firstAt: parsed.firstAt,
-          lastAt: parsed.lastAt,
-          turns: parsed.turns,
-        };
-        const compressed = await gzip(Buffer.from(JSON.stringify(payload), 'utf8'));
-        await writeFileAtomic(gzPath(sid), compressed);
+          const payload = {
+            sid,
+            cwd: parsed.cwd,
+            title: parsed.title,
+            firstAt: parsed.firstAt,
+            lastAt: parsed.lastAt,
+            turns: parsed.turns,
+          };
+          const compressed = await gzip(Buffer.from(JSON.stringify(payload), 'utf8'));
+          await writeFileAtomic(gzPath(sid), compressed);
 
-        const searchText = fold([
-          parsed.title,
-          parsed.cwd,
-          ...parsed.turns.map((turn) => turn.text),
-        ].join(' '));
-
-        map.set(sid, {
-          sid,
-          title: parsed.title,
-          cwd: parsed.cwd,
-          firstAt: parsed.firstAt,
-          lastAt: parsed.lastAt,
-          turnCount: parsed.turns.length,
-          mtimeMs: stat.mtimeMs,
-          size: stat.size,
-          archivedAt: Number(now()),
-          searchText,
-        });
-        updated++;
+          map.set(sid, {
+            sid,
+            title: parsed.title,
+            cwd: parsed.cwd,
+            titleFold: fold(parsed.title),
+            cwdFold: fold(parsed.cwd),
+            firstAt: parsed.firstAt,
+            lastAt: parsed.lastAt,
+            turnCount: parsed.turns.length,
+            mtimeMs: stat.mtimeMs,
+            size: stat.size,
+            archivedAt: Number(now()),
+          });
+          updated++;
+        } catch {
+          continue;
+        }
       }
     }
 
@@ -310,15 +309,25 @@ export function createVault({
     if (!folded) return list();
     const terms = folded.split(/\s+/).filter(Boolean);
     const map = await loadIndex();
-    return Array.from(map.values())
-      .filter((entry) => {
-        const haystack = typeof entry.searchText === 'string'
-          ? entry.searchText
-          : fold(`${entry.title} ${entry.cwd}`);
-        return terms.every((term) => haystack.includes(term));
-      })
-      .sort((a, b) => (b.lastAt - a.lastAt) || (b.mtimeMs - a.mtimeMs) || b.sid.localeCompare(a.sid))
-      .map(publicRecord);
+    const ordered = Array.from(map.values()).sort(
+      (a, b) => (b.lastAt - a.lastAt) || (b.mtimeMs - a.mtimeMs) || b.sid.localeCompare(a.sid)
+    );
+    const matches = [];
+    for (const entry of ordered) {
+      const metaHaystack = `${entry.titleFold ?? fold(entry.title)} ${entry.cwdFold ?? fold(entry.cwd)}`;
+      if (terms.every((term) => metaHaystack.includes(term))) {
+        matches.push(publicRecord(entry));
+        continue;
+      }
+      const detail = await get(entry.sid);
+      if (!detail || !Array.isArray(detail.turns)) continue;
+      const bodyText = detail.turns.map((turn) => turn.text).join(' ');
+      const fullHaystack = `${metaHaystack} ${fold(bodyText)}`;
+      if (terms.every((term) => fullHaystack.includes(term))) {
+        matches.push(publicRecord(entry));
+      }
+    }
+    return matches;
   }
 
   return { scan, list, get, search };
