@@ -1,0 +1,23 @@
+[
+  {
+    "id": "dev",
+    "label": "DEV",
+    "color": "#1E88E5",
+    "priorityKeywords": ["sentai-studio", "antigravity"],
+    "keywords": ["sentai", "ai project", "app", "api", "server", "web"],
+    "markers": ["package.json", ".git"]
+  },
+  {
+    "id": "content",
+    "label": "CONTENT",
+    "color": "#FB8C00",
+    "keywords": ["content", "video", "remotion", "capcut", "thansohoc", "moneyprinter", "studio"],
+    "exclude": ["sentai-studio"]
+  },
+  {
+    "id": "support",
+    "label": "SUPPORT",
+    "color": "#8E24AA",
+    "default": true
+  }
+]
