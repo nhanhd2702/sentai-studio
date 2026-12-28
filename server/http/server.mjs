@@ -67,17 +67,19 @@ function isLocalOrPrivateIp(hostname) {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number);
     if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) return true;
-  } else if (/^f[cd]/i.test(ip) || /^fe80:/i.test(ip)) return true;
+  } else if (/^f[cd][0-9a-f]{2}:/i.test(ip) || /^fe80:/i.test(ip)) return true;
   return Object.values(os.networkInterfaces()).flat().some((info) => info && info.address.toLowerCase() === hostname);
 }
 
 export function isAllowedHost(req, configuredHost) {
   const hostname = parseHostname(req?.headers?.host);
   if (!hostname) return false;
-  const cfg = parseHostname(configuredHost);
+  const rawCfg = String(configuredHost || '').trim().toLowerCase();
+  const cfg = net.isIPv6(rawCfg) ? rawCfg : parseHostname(rawCfg);
   if (['localhost', '127.0.0.1', '::1'].includes(hostname) || (cfg && hostname === cfg)) return true;
   if ((cfg === '0.0.0.0' || cfg === '::') && isLocalOrPrivateIp(hostname)) return true;
-  const viaTunnel = Boolean(req?.viaTunnel || (req?.headers?.['cf-connecting-ip'] && isSocketLoopback(req)));
+  const cf = String(req?.headers?.['cf-connecting-ip'] || '').trim();
+  const viaTunnel = Boolean(req?.viaTunnel || (cf && isSocketLoopback(req)));
   return viaTunnel && hostname.endsWith('.trycloudflare.com') && hostname.length > 18;
 }
 

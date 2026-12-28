@@ -463,15 +463,24 @@ describe('Sentai HTTP/SSE server integration', () => {
       '192.168.1.99'
     );
 
-    // Wildcard bind (0.0.0.0 / ::) allows private/link-local IP literals, rejects domain names
+    // Wildcard bind (0.0.0.0 / ::) allows private/link-local IP literals, rejects domain names & invalid ULA
     assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '192.168.1.50:4320' } }, '0.0.0.0'), true);
     assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: 'evil.example.com' } }, '0.0.0.0'), false);
     assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '[bad' } }, '0.0.0.0'), false);
     assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '192.168.1.50:4320' } }, '127.0.0.1'), false);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '192.168.1.50:4320' } }, '::'), true);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: 'fd00::2' }, headers: { host: '[fd00::1]:4320' } }, '::'), true);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '::1' }, headers: { host: '[::1]:4320' } }, '::'), true);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: 'evil.example.com' } }, '::'), false);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '[fc::1]:4320' } }, '::'), false);
 
-    // Spoofed CF-Connecting-IP from non-loopback socket must NOT unlock *.trycloudflare.com
+    // Spoofed or blank CF-Connecting-IP must NOT unlock *.trycloudflare.com
     assert.equal(
       isAllowedHost({ socket: { remoteAddress: '203.0.113.10' }, headers: { host: 'demo.trycloudflare.com', 'cf-connecting-ip': '203.0.113.11' } }, '127.0.0.1'),
+      false
+    );
+    assert.equal(
+      isAllowedHost({ socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'demo.trycloudflare.com', 'cf-connecting-ip': '   ' } }, '127.0.0.1'),
       false
     );
     assert.equal(
