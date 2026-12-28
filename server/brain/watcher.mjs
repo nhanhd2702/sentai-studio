@@ -219,7 +219,7 @@ export function createBrainWatcher({
     } catch (err) {
       if (err && err.code === 'ENOENT') return [];
       reportError(err);
-      return [];
+      return null;
     }
 
     const now = Date.now();
@@ -274,7 +274,8 @@ export function createBrainWatcher({
           queue = [];
           pendingTools.set(sid, queue);
         }
-        for (const call of calls) {
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i];
           const toolName = typeof call?.name === 'string' && call.name ? call.name : 'unknown';
           const toolInput = getToolInput(call);
           if (!session.cwd) {
@@ -290,7 +291,7 @@ export function createBrainWatcher({
             cwd: session.cwd,
             toolName,
             toolInput,
-            ...(usage ? { usage } : {}),
+            ...(i === 0 && usage ? { usage } : {}),
           });
         }
         return true;
@@ -444,7 +445,7 @@ export function createBrainWatcher({
   async function doScan() {
     if (stopped) return 0;
     const active = await listCandidates();
-    if (stopped) return 0;
+    if (stopped || active === null) return 0;
 
     const activeIds = new Set(active.map((c) => c.sid));
     for (const existingSid of Array.from(sessions.keys())) {

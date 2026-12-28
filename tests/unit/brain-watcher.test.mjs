@@ -203,4 +203,100 @@ describe('brain watcher', () => {
       fs.rmSync(brainDir, { recursive: true, force: true });
     }
   });
+
+  test('attaches token usage only to the first tool_start in a multi-tool PLANNER_RESPONSE', async () => {
+    const brainDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentai-brain-usage-'));
+    const events = [];
+    const watcher = createBrainWatcher({
+      brainDir,
+      onEvent: async (e) => events.push(e),
+      onSession: () => {}
+    });
+    try {
+      makeTranscript(
+        brainDir,
+        '44444444-4444-4444-4444-444444444444',
+        JSON.stringify({
+          step_index: 0,
+          type: 'PLANNER_RESPONSE',
+          model: 'gemini-2.5-pro',
+          input_tokens: 1500,
+          cache_read_tokens: 300,
+          output_tokens: 120,
+          tool_calls: [
+            { name: 'read_file', args: { Path: 'D:\\proj\\a.js' } },
+            { name: 'read_file', args: { Path: 'D:\\proj\\b.js' } },
+            { name: 'run_command', args: { CommandLine: 'npm test' } }
+          ]
+        }) + '\n'
+      );
+      await watcher.scan();
+      assert.equal(events.length, 3);
+      assert.equal(events[0].event, 'tool_start');
+      assert.deepEqual(events[0].usage, {
+        model: 'gemini-2.5-pro',
+        in: 1500,
+        cacheRead: 300,
+        out: 120
+      });
+      assert.equal(events[1].event, 'tool_start');
+      assert.equal(events[1].usage, undefined);
+      assert.equal(events[2].event, 'tool_start');
+      assert.equal(events[2].usage, undefined);
+    } finally {
+      watcher.stop();
+      fs.rmSync(brainDir, { recursive: true, force: true });
+    }
+  });
+
+  test('does not evict tracked sessions on non-ENOENT readdir error', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'sentai-brain-err-'));
+    const brainDir = path.join(tmpRoot, 'brain');
+    const backupDir = path.join(tmpRoot, 'brain-backup');
+    const events = [];
+    const sessionUpdates = [];
+    const errors = [];
+    const watcher = createBrainWatcher({
+      brainDir,
+      onEvent: async (e) => events.push(e),
+      onSession: (rec) => sessionUpdates.push(rec),
+      onError: (err) => errors.push(err)
+    });
+    try {
+      const sid = '55555555-5555-5555-5555-555555555555';
+      const file = makeTranscript(
+        brainDir,
+        sid,
+        JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>Stay alive</USER_REQUEST>' }) + '\n'
+      );
+      await watcher.scan();
+      assert.equal(watcher.getSessions().size, 1);
+      assert.equal(events.length, 1);
+
+      // Replace brainDir directory with a regular file so readdir fails with ENOTDIR
+      fs.renameSync(brainDir, backupDir);
+      fs.writeFileSync(brainDir, 'not-a-directory', 'utf8');
+
+      const processedOnErr = await watcher.scan();
+      assert.equal(processedOnErr, 0);
+      assert.equal(errors.length, 1);
+      assert.equal(watcher.getSessions().size, 1);
+      assert.equal(watcher.getSessions().has(sid), true);
+      assert.equal(sessionUpdates.some((rec) => rec.evicted === true), false);
+
+      // Restore directory and verify incremental offset & lastStepSeen were preserved
+      fs.rmSync(brainDir, { force: true });
+      fs.renameSync(backupDir, brainDir);
+      fs.appendFileSync(
+        file,
+        JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: '<USER_REQUEST>Continued</USER_REQUEST>' }) + '\n'
+      );
+      await watcher.scan();
+      assert.equal(events.length, 2);
+      assert.equal(events[1].prompt, 'Continued');
+    } finally {
+      watcher.stop();
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
 });
