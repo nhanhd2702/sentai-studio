@@ -37,8 +37,22 @@ function demoAnswer(params) {
 }
 async function ask(params) {
   if (DEMO) return demoAnswer(params);
+  if (params.sid) {
+    const qs = TOKEN ? `?k=${encodeURIComponent(TOKEN)}` : '';
+    try {
+      const data = await (await fetch(`/api/vault/${encodeURIComponent(params.sid)}${qs}`)).json();
+      const rec = data?.rec || data?.item || (data?.sid ? data : null);
+      return rec ? { ...data, ok: true, rec } : { ok: false };
+    } catch { return { ok: false }; }
+  }
   const s = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
-  try { return await (await fetch(`/api/vault?${s}${tq()}`)).json(); } catch { return { ok: false }; }
+  try {
+    const data = await (await fetch(`/api/vault?${s}${tq()}`)).json();
+    if (Array.isArray(data?.items)) {
+      return { ...data, ok: true, items: data.items, stats: data.stats || { n: data.items.length, bytes: 0, at: Date.now() } };
+    }
+    return data?.ok ? data : { ok: false };
+  } catch { return { ok: false }; }
 }
 
 /* ---------- the list ---------- */
@@ -128,10 +142,12 @@ async function read(sid) {
     top.append(row);
   }
   const msgs = el('div', 'vl-msgs');
-  for (const m of r.msgs) {
-    const box = el('div', `vl-msg is-${m.r}`), who = el('small', 'vl-who', `${m.r === 'u' ? tr('vault.you') : tr('vault.agent')}${m.at ? ` · ${hhmm(m.at)}` : ''}`);
-    const text = el('div', m.r === 'c' ? 'vl-md md' : 'vl-txt');
-    if (m.r === 'c') text.append(mdBlocks(m.t)); else text.textContent = m.t;
+  for (const m of Array.isArray(r.msgs) ? r.msgs : []) {
+    const role = m.r || (m.role === 'user' ? 'u' : 'c');
+    const content = m.t ?? m.text ?? '';
+    const box = el('div', `vl-msg is-${role}`), who = el('small', 'vl-who', `${role === 'u' ? tr('vault.you') : tr('vault.agent')}${m.at ? ` · ${hhmm(m.at)}` : ''}`);
+    const text = el('div', role === 'c' ? 'vl-md md' : 'vl-txt');
+    if (role === 'c') text.append(mdBlocks(content)); else text.textContent = content;
     box.append(who, text); msgs.append(box);
   }
   body.replaceChildren(top, msgs);

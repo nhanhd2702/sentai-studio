@@ -626,14 +626,23 @@ export function renderMac() {
 
   const devSec = el('section', 'sec'); devSec.append(el('h3', null, tr('mac.dev.title')));
   const dl = el('ul', 'rows');
-  if (!s.devServers.length) dl.append(el('li', 'muted', tr('mac.dev.none')));
-  for (const d of s.devServers) {
+  const devList = Array.isArray(s.devServers) ? s.devServers : [];
+  if (!devList.length) dl.append(el('li', 'muted', tr('mac.dev.none')));
+  for (const d of devList) {
     const li = el('li', 'row'); const main = el('div', 'row-main');
-    const who = d.owner ? tr(d.owner.alive ? 'mac.dev.ownerAlive' : 'mac.dev.ownerLeft', { name: d.owner.name }) : tr('mac.dev.ownerNone');
-    main.append(el('div', 'row-name', tr('mac.dev.name', { label: d.label, ports: d.ports.join(', '), n: d.ports.length })), el('div', 'row-sub', tr('mac.dev.up', { dir: d.dir || '—', time: fmtAgo(d.up) })),
-      el('div', 'row-owner' + (d.owner && !d.owner.alive ? ' row-owner--left' : d.owner ? '' : ' row-owner--none'), who));
+    const ports = Array.isArray(d.ports) ? d.ports : [];
+    const label = d.label || d.name || d.args || `PID ${d.pid}`;
+    const nameText = ports.length ? tr('mac.dev.name', { label, ports: ports.join(', '), n: ports.length }) : label;
+    const subText = d.up != null ? tr('mac.dev.up', { dir: d.dir || d.args || '—', time: fmtAgo(d.up) }) : (d.dir || d.args || '');
+    main.append(el('div', 'row-name', nameText));
+    if (subText) main.append(el('div', 'row-sub', subText));
+    if (d.owner) {
+      const who = tr(d.owner.alive ? 'mac.dev.ownerAlive' : 'mac.dev.ownerLeft', { name: d.owner.name });
+      main.append(el('div', 'row-owner' + (!d.owner.alive ? ' row-owner--left' : ''), who));
+    }
     if (d.conns != null) main.append(el('div', 'row-use' + (d.conns ? ' row-use--on' : ''), d.conns ? tr('mac.dev.inUse', { n: d.conns }) : d.idle >= d.watched - 30 ? tr('mac.dev.notYet', { time: fmtAgo(d.watched) }) : tr('mac.dev.unused', { time: fmtAgo(d.idle) })));
-    li.append(main, el('span', 'row-num', `${fmtBytes(d.mem)} · CPU ${d.cpu}%`), actFor(`kill:${d.pid}`, { action: 'kill', target: d.pid, start: d.start }, tr('mac.verb.stop')));
+    const numText = d.cpu != null ? `${fmtBytes(d.mem || 0)} · CPU ${d.cpu}%` : fmtBytes(d.mem || 0);
+    li.append(main, el('span', 'row-num', numText), actFor(`kill:${d.pid}`, { action: 'kill', target: d.pid, start: d.start }, tr('mac.verb.stop')));
     dl.append(li);
   }
   devSec.append(dl); frag.append(devSec);

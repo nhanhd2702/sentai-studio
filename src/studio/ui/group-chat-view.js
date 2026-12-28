@@ -24,7 +24,7 @@ import { denyCard, denyPeek } from './denied-card.js';
 import { cacheWords } from './cache-words.js';
 import { TOKEN } from '../net/live.js';
 import { pushOn, pushState, pushTest } from './notify.js';
-import { REACTIONS, byId, chat, chatPoll, chatSend, chatSendPhoto, onChat, people, react, recall, rsvp, setOpen, vote, who } from './group-chat.js';
+import { REACTIONS, byId, chat, chatSend, chatSendPhoto, onChat, people, react, recall, rsvp, setOpen, vote, who } from './group-chat.js';
 import { coach, numberTasks } from '../../shared/prompt-coach.js';
 import { t as tr, lang, locale } from '../../i18n/index.js';
 
@@ -781,14 +781,8 @@ function drawStickers() {
   else grid.append(...EMOJI.map((e) => { const b = el('button', 'zc-emo', e); b.type = 'button'; b.addEventListener('click', () => { input.setRangeText(e, input.selectionStart, input.selectionEnd, 'end'); syncBar(); input.focus(); }); return b; }));
   stickersEl.replaceChildren(tabs, grid);
 }
-// ••• : a poll of your own (a question and up to four choices), or @ someone
+// ••• : @ someone, assign a task, or open Vault
 function drawMore() {
-  const form = el('form', 'zc-more-poll'), q = el('input', 'zc-more-in'); q.placeholder = tr('chat.pollAsk'); q.maxLength = 120; q.required = true;
-  const opts = [0, 1, 2, 3].map((i) => { const o = el('input', 'zc-more-in'); o.placeholder = `${i + 1}.`; o.maxLength = 60; o.required = i < 2; return o; });
-  const go = el('button', 'zc-card-btn', tr('chat.newPoll')); go.type = 'submit';
-  form.append(el('b', null, `📊 ${tr('chat.newPoll')}`), q, ...opts, go);
-  form.addEventListener('submit', (e) => { e.preventDefault(); const list = opts.map((o) => o.value.trim()).filter(Boolean); if (!q.value.trim() || list.length < 2) return; moreEl.hidden = true; chatPoll(q.value.trim(), list); });
-  for (const inp of [q, ...opts]) inp.addEventListener('keydown', (e) => e.stopPropagation());
   const at = el('button', 'zc-more-o'); at.type = 'button'; at.append(icon('at'), el('span', null, tr('chat.mention')));
   at.addEventListener('click', () => { moreEl.hidden = true; input.focus(); input.setRangeText(input.value && !/\s$/.test(input.value) ? ' @' : '@', input.selectionStart, input.selectionEnd, 'end'); mentions(); });
   const task = el('button', 'zc-more-o'); task.type = 'button'; task.append(icon('clipboard'), el('span', null, tr('chat.task.title')));
@@ -796,7 +790,7 @@ function drawMore() {
   // every conversation's words, retained in Sentai Vault (ui/vault.js)
   const vault = el('button', 'zc-more-o'); vault.type = 'button'; vault.append(icon('book'), el('span', null, tr('vault.open')));
   vault.addEventListener('click', () => { moreEl.hidden = true; openVault(); });
-  moreEl.replaceChildren(task, vault, at, form);
+  moreEl.replaceChildren(task, vault, at);
 }
 function drawMembers() {
   const rows = [];
@@ -807,8 +801,9 @@ function drawMembers() {
     rows.push(r);
   };
   add({ ...meP(), name: `${tr('chat.boss')} (${tr('chat.you')})` }, tr('chat.memberYou'));
+  const alpha = who('__director');
+  if (alpha) add(alpha, 'Alpha HQ');
   for (const s of [...sessions.values()].sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))) add(faceOf(s.id, dn(s)), `${statusOf(s)} · 📁 ${folderOf(s)}`, s.link);
-  for (const k of ['reception', 'hr', 'accountant', 'cleaner']) { const p = who(k); if (p) add(p, tr('chat.memberStaff')); }
   membersEl.replaceChildren(el('b', 'zc-mem-h', `${tr('chat.membersTitle')} (${rows.length})`), ...rows, el('p', 'zc-mem-note', tr('chat.note')));
 }
 const ib = (name, title, fn, cls = '') => { const b = el('button', `zc-ib ${cls}`); b.type = 'button'; b.title = title; b.append(icon(name)); if (fn) b.addEventListener('click', fn); else { b.disabled = true; b.classList.add('is-deco'); } return b; };

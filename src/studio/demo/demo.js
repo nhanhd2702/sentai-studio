@@ -200,10 +200,19 @@ export function applyMsg(d, quiet = false) {
     if (d.k === 'lang') return;
   }
   if (d.k === 'snap') {
-    const ids = new Set(d.sessions.map((s) => s.id));
+    const rawSessions = d.sessions || [];
+    const ids = new Set(rawSessions.map((s) => s.id || s.sid).filter(Boolean));
     for (const id of [...sessions.keys()]) if (!ids.has(id)) (quiet ? dropSessionNow : removeSession)(id);
-    for (const s of d.sessions) upsertSession(s, false);
-    state.feed = d.feed || []; state.stats = d.stats || {}; renderFeed();
+    for (const s of rawSessions) upsertSession(s, false);
+    state.feed = (d.feed || []).map((item, i) => ({
+      ...item,
+      id: item.id || i + 1,
+      ts: item.ts || item.at || Date.now(),
+      sess: item.sess || item.sid || '',
+      type: item.type || 'info',
+      label: item.label || '',
+    }));
+    state.stats = d.stats || {}; renderFeed();
     if ('local' in d) {   // only the live snapshot carries these
       perms.clear(); for (const p of d.perms || []) perms.set(p.id, p); renderPerms(); reportPresence();
       if (!quiet) chatLoad();   // (the group chat as it is now: after a reconnect, what was missed)
@@ -217,12 +226,13 @@ export function applyMsg(d, quiet = false) {
       $('btn-bell').hidden = !('Notification' in window) || !window.isSecureContext;
     }
     state.connectedOnce = true; queueUi();
-  } else if (d.k === 'sess') { upsertSession(d.session || d.s, !quiet); if (d.stats) state.stats = d.stats; }
+  } else if (d.k === 'sess') { const s = d.session || d.s; if (s) upsertSession(s, !quiet); if (d.stats) state.stats = d.stats; }
   else if (d.k === 'sess_evict' || d.k === 'gone') { const id = d.sid || d.id; if (!quiet) chatLeft(sessions.get(id)); (quiet ? dropSessionNow : removeSession)(id); }
-  else if (d.k === 'feed' && d.item) { if (!quiet) addFeed({ id: ++demoSeq, ts: d.item.at || Date.now(), sess: d.item.sid, type: d.item.type, label: d.item.label }); }
+  else if (d.k === 'feed' && d.item) { if (!quiet) addFeed({ ...d.item, id: d.item.id || ++demoSeq, ts: d.item.ts || d.item.at || Date.now(), sess: d.item.sess || d.item.sid || '', type: d.item.type || 'info', label: d.item.label || '' }); }
   else if (d.k === 'ev') {
-    if (d.stats) state.stats = d.stats; upsertSession(d.s, !quiet);
-    if (!quiet) onEvent(d.e); else if (!d.e.quiet && d.e.type !== 'start') addFeed(d.e);
+    if (d.stats) state.stats = d.stats;
+    const s = d.session || d.s; if (s) upsertSession(s, !quiet);
+    if (d.e) { if (!quiet) onEvent(d.e); else if (!d.e.quiet && d.e.type !== 'start') addFeed(d.e); }
   }
   else if (d.k === 'stats') { state.stats = d.stats; if (d.s) upsertSession(d.s, !quiet); }
   else if (d.k === 'perm') onPerm(d.p);

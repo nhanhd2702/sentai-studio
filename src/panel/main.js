@@ -196,15 +196,40 @@ function draw() {
 /* ---------- the live stream ---------- */
 function apply(d) {
   if (d.k === 'snap') {
-    S.sessions = new Map((d.sessions || []).map((s) => [s.id, s]));
-    if ('local' in d) { S.local = !!d.local; S.perms = new Map((d.perms || []).map((p) => [p.id, p])); S.limits = d.limits || null; S.ai = d.ai || null; }
-  } else if (d.k === 'sess' || d.k === 'ev' || d.k === 'stats') { if (d.s) S.sessions.set(d.s.id, d.s); }
-  else if (d.k === 'gone') S.sessions.delete(d.id);
-  else if (d.k === 'perm') S.perms.set(d.p.id, d.p);
-  else if (d.k === 'permDone') S.perms.delete(d.id);
-  else if (d.k === 'limits') S.limits = d.limits || null;
-  else if (d.k === 'ai') S.ai = d.ai || null;
-  else return;
+    S.sessions = new Map(
+      (d.sessions || [])
+        .map((s) => {
+          const id = s.id || s.sid;
+          return id ? [id, { ...s, id }] : null;
+        })
+        .filter(Boolean)
+    );
+    if ('local' in d) {
+      S.local = !!d.local;
+      S.perms = new Map((d.perms || []).map((p) => [p.id, p]));
+      S.limits = d.limits || null;
+      S.ai = d.ai || null;
+      S.quota = d.quota || null;
+    }
+  } else if (d.k === 'sess' || d.k === 'ev' || d.k === 'stats') {
+    const s = d.session || d.s;
+    const id = s?.id || s?.sid;
+    if (s && id) S.sessions.set(id, { ...s, id });
+  } else if (d.k === 'sess_evict' || d.k === 'gone') {
+    S.sessions.delete(d.sid || d.id);
+  } else if (d.k === 'perm') {
+    S.perms.set(d.p.id, d.p);
+  } else if (d.k === 'permDone') {
+    S.perms.delete(d.id);
+  } else if (d.k === 'quota') {
+    S.quota = d.quota || null;
+  } else if (d.k === 'limits') {
+    S.limits = d.limits || null;
+  } else if (d.k === 'ai') {
+    S.ai = d.ai || null;
+  } else {
+    return;
+  }
   draw();
 }
 function connect() {

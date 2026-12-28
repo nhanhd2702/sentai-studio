@@ -238,10 +238,18 @@ export function renderHud() {
   const waiting = list.filter((s) => s.status === 'wait').length;
   const subCount = list.reduce((a, s) => a + (s.subs?.length || 0), 0);
   $('active-count').textContent = list.length ? tr('activity.sessions', { n: list.length }) + (subCount ? ` · ${tr('activity.subsRunning', { n: subCount })}` : '') : tr('activity.noSessions');
+  const feedCounts = { prompts: 0, read: 0, edit: 0, cmd: 0 };
+  for (const e of state.feed) {
+    if (e.type === 'prompt') feedCounts.prompts++;
+    else if (KIND.read.includes(e.type)) feedCounts.read++;
+    else if (KIND.edit.includes(e.type)) feedCounts.edit++;
+    else if (KIND.cmd.includes(e.type)) feedCounts.cmd++;
+  }
   $('feed-stats').replaceChildren(...KPIS.map(([k, ic]) => {
     const label = tr(`activity.kpi.${k}`);
+    const val = state.stats[k] != null ? state.stats[k] : feedCounts[k];
     const d = el('div', 'kpi'), i = el('span', 'kpi-ic'); i.append(icon(ic));
-    const b = el('b', null, num(state.stats[k] || 0));
+    const b = el('b', null, num(val || 0));
     d.append(i, b, el('span', null, label)); d.title = tr('activity.kpiToday', { label });
     return d;
   }));
