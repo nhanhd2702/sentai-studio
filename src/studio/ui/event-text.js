@@ -62,6 +62,9 @@ export function verb(e) {
     case 'edit': return V('edit', { label });
     case 'write': return V('write', { label });
     case 'plan': return V('plan', { label });
+    case 'cmd': return state.streamer || !label || label === 'Run Command' ? tr('events.generic.bash') : label;
+    case 'review': return V('test', { label: state.streamer ? tr('events.generic.test') : (label || tr('events.generic.test')) });
+    case 'error': return V('fail', { label: state.streamer ? tr('events.generic.fail') : label });
     case 'bash': return label;
     case 'web': return V('web', { label });
     case 'fetch': return V('fetch', { label });
@@ -96,6 +99,7 @@ export function bubbleText(e) {
     case 'wait': return B('wait', { label });
     case 'ask': return B('ask');
     case 'fail': return B('fail', { label });
+    case 'error': return B('fail', { label: state.streamer ? tr('events.generic.fail') : label });
     case 'stop': return B('stop');
     case 'interrupt': return B('interrupt');
     case 'idle': return B('idle');

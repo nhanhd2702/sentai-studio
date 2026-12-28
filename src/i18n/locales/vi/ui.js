@@ -125,7 +125,7 @@ export default {
     homeWorking: 'Đang làm',
     homeIdle: '{n} phiên đang nghỉ, không phiên nào đang chạy',
     homePlans: 'Giới hạn gói',
-    homeMac: 'Máy Mac',
+    homeMac: 'Máy tính',
     sessions: 'Phiên',
     activity: 'Hoạt động',
     approve: 'Duyệt',

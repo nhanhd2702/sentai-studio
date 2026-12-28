@@ -118,10 +118,10 @@ async function loadReport() {
   body.replaceChildren(hero, habits, exs, el('p', 'vl-note', tr('vault.report.note')));
 }
 function setTab(t) {
-  tab = t; open = null;
-  for (const b of drV.querySelectorAll('[data-vt]')) b.setAttribute('aria-selected', String(b.dataset.vt === t));
-  drV.querySelector('.vl-search').hidden = t !== 'list';
-  if (t === 'report') loadReport(); else load();
+  tab = 'list'; open = null;
+  for (const b of drV.querySelectorAll('[data-vt]')) b.setAttribute('aria-selected', String(b.dataset.vt === tab));
+  drV.querySelector('.vl-search').hidden = false;
+  load();
 }
 
 /* ---------- one conversation ---------- */
@@ -182,5 +182,5 @@ export function setup() {
   const watch = new MutationObserver(() => { if (!drM.hidden || !drS.hidden) closeVault(); });
   for (const n of [drM, drS]) watch.observe(n, { attributes: true, attributeFilter: ['hidden'] });
   const qv = new URLSearchParams(location.search);
-  if (qv.has('vault')) { if (qv.get('vault') === 'report') tab = 'report'; setTimeout(openVault, 300); }   // (?vault, ?vault=report: a link from a phone)   // (?vault: a link from a phone)
+  if (qv.has('vault')) { tab = 'list'; setTimeout(openVault, 300); }   // (?vault: a link from a phone)
 }

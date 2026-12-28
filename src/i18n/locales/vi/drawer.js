@@ -20,7 +20,7 @@ export default {
   compose: {
     send: 'Gửi',
     demo: 'Bản demo: không gửi tới Agent thật.',
-    noSid: 'Phiên này chưa có mã hội thoại nên chưa nhắn thẳng được. Làm một lượt trên Mac rồi thử lại.',
+    noSid: 'Phiên này chưa có mã hội thoại nên chưa nhắn thẳng được. Làm một lượt trên máy tính rồi thử lại.',
     badPhoto: 'Không đọc được ảnh này.',
     dropPhoto: 'Bỏ ảnh này',
     photosOnly: '(chỉ có ảnh)',
@@ -108,6 +108,7 @@ export default {
     none: 'Không có gì cần hoàn tác: các file đã như trước, hoặc bị sửa sau lượt đó.',
     done: 'Đã trả {n} file về như trước lượt đó. Bản lúc nãy được giữ ở {dir}.',
     donePlain: 'Đã trả {n} file về như trước lượt đó.',
+    doneSkipped: 'Bỏ qua {n} file.',
     tell: 'Báo cho Agent', told: 'Đã báo cho Agent.',
     tellNote: 'Agent chưa biết file đã bị trả về: báo để nó đọc lại trước khi làm tiếp.',
   },

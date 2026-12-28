@@ -21,7 +21,7 @@ let squadFilter = 'all';
 let toastEl;
 let toastTimer;
 export function toast(msg, ms = 3400) { toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.hidden = true; }, ms); }
-const ATT = new Set(['wait', 'ask', 'fail', 'cired']);
+const ATT = new Set(['wait', 'ask', 'fail', 'cired', 'error']);
 export const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 // Consecutive events from the same session (or subagent) within four minutes share one card; alerts stand alone
 // with their actions, so "needs you" never hides inside a group.
@@ -62,7 +62,7 @@ function groupCard(g, live) {
   return li;
 }
 function alertCard(e) {
-  const s = sessions.get(e.sess), wait = e.type !== 'fail';
+  const s = sessions.get(e.sess), wait = e.type !== 'fail' && e.type !== 'error';
   const li = el('li', 'fg'), box = el('div', 'fa' + (wait ? ' fa--wait' : ''));
   const head = el('div', 'fa-head'); head.append(icon('alert'), el('b', null, dnOf(e)), el('time', null, hhmm(e.ts)));
   const acts = el('div', 'fa-acts');

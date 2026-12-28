@@ -20,7 +20,7 @@ export const DANGER_PATTERNS = [
   {
     key: 'remove_item_force',
     label: 'Recursive force delete (PowerShell/CMD)',
-    pattern: /(?:\b(?:Remove-Item|ri|del|rd|rmdir)\b[^\n;&|]*(?:-(?:Recurse|r)\b[^\n;&|]*-(?:Force|fo)\b|-(?:Force|fo)\b[^\n;&|]*-(?:Recurse|r)\b))|(?:\b(?:rd|rmdir)\b(?=[^\n;&|]*(?:\s|\/q)\/s(?=\s|\/|$))(?=[^\n;&|]*(?:\s|\/s)\/q(?=\s|\/|$)))|(?:\bdel\b(?=[^\n;&|]*(?:\s|\/[fq])\/s(?=\s|\/|$))(?=[^\n;&|]*(?:\s|\/[sq])\/f(?=\s|\/|$)))/i,
+    pattern: /(?:\b(?:Remove-Item|ri|del|rd|rmdir)\b[^\n;&|]*(?:-(?:Recurse|r)\b[^\n;&|]*-(?:Force|fo)\b|-(?:Force|fo)\b[^\n;&|]*-(?:Recurse|r)\b))|(?:\b(?:rd|rmdir)\b(?=[^\n;&|]*(?:\s|\/q)\/s(?=\s|\/|["'&|;<>\)]|$))(?=[^\n;&|]*(?:\s|\/s)\/q(?=\s|\/|["'&|;<>\)]|$)))|(?:\bdel\b(?=[^\n;&|]*(?:\s|\/[fq])\/s(?=\s|\/|["'&|;<>\)]|$))(?=[^\n;&|]*(?:\s|\/[sq])\/f(?=\s|\/|["'&|;<>\)]|$)))/i,
   },
   {
     key: 'git_reset_hard',

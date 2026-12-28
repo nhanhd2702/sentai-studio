@@ -103,6 +103,8 @@ describe('safety, vault & windows telemetry', () => {
     assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rmdir /s /q dir' } }), 'remove_item_force');
     assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'del /f /s /q *' } }), 'remove_item_force');
     assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rd /s/q C:\\temp\\x' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'cmd /c "rd C:\\x /s /q"' } }), 'remove_item_force');
+    assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rd C:\\x /s /q& echo done' } }), 'remove_item_force');
     assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'del /f/q/s *' } }), 'remove_item_force');
     assert.equal(dangerKey({ tool_name: 'run_command', tool_input: 'rd /s /q C:\\temp\\str' }), 'remove_item_force');
     assert.equal(dangerKey({ tool_name: 'run_command', tool_input: { CommandLine: 'rmdir C:\\app\\src' } }), null);

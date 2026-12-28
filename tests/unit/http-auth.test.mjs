@@ -118,6 +118,16 @@ describe('http auth & PIN guard', () => {
 
       guard.setPin('948172');
       assert.equal(guard.verifyCookie(`sentai_auth=${cookie}`, clock), false);
+
+      // Non-PIN_RE strings still increment failure count & trigger lockout without invoking scrypt.
+      for (let i = 0; i < 4; i++) {
+        const res = guard.verify('5.6.7.8', 'not-a-pin');
+        assert.equal(res.ok, false);
+        assert.equal(res.locked, false);
+        assert.equal(res.attemptsLeft, 4 - i);
+      }
+      assert.equal(guard.verify('5.6.7.8', 'x'.repeat(1000)).locked, true);
+      assert.equal(guard.isLocked('5.6.7.8'), true);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -141,6 +151,8 @@ describe('http auth & PIN guard', () => {
     assert.equal(isLoopback({ socket: { remoteAddress: '127.0.0.1' }, headers: {}, viaTunnel: true }), false);
     assert.equal(isLoopback({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'cf-connecting-ip': '203.0.113.1' } }), false);
     assert.equal(isLoopback({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-forwarded-for': '203.0.113.2' } }), false);
+    assert.equal(isLoopback({ socket: { remoteAddress: '127.0.0.1' }, headers: { forwarded: 'for=203.0.113.3' } }), false);
+    assert.equal(isLoopback({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'x-real-ip': '203.0.113.4' } }), false);
     assert.equal(isLoopback({ socket: { remoteAddress: '192.168.1.50' }, headers: {} }), false);
   });
 });
@@ -341,6 +353,9 @@ describe('Sentai HTTP/SSE server integration', () => {
       assert.equal(vaultOne.status, 200);
       const vaultMissing = await httpReq({ port, path: '/api/vault/missing' });
       assert.equal(vaultMissing.status, 404);
+      const vaultInvalidSid = await httpReq({ port, path: '/api/vault/%E0%A4%A' });
+      assert.equal(vaultInvalidSid.status, 400);
+      assert.deepEqual(vaultInvalidSid.json, { ok: false, error: 'invalid_sid' });
 
       // GET/POST /api/chat
       const chatPost = await httpReq({ port, method: 'POST', path: '/api/chat', body: { text: 'Alpha ready', sender: 'Commander' } });
@@ -392,6 +407,26 @@ describe('Sentai HTTP/SSE server integration', () => {
 
       const remoteQuotaUnauth = await httpReq({ port, path: '/api/quota', headers: { 'x-forwarded-for': '203.0.113.5' } });
       assert.equal(remoteQuotaUnauth.status, 401);
+
+      const trailingSlashBadPin = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/pin/verify/',
+        headers: { 'x-forwarded-for': '203.0.113.12' },
+        body: { pin: '000000' },
+      });
+      assert.equal(trailingSlashBadPin.status, 401);
+      assert.equal(trailingSlashBadPin.json.error, 'invalid_pin');
+
+      const trailingSlashGoodPin = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/pin/verify/',
+        headers: { 'x-forwarded-for': '203.0.113.12' },
+        body: { pin: '839201' },
+      });
+      assert.equal(trailingSlashGoodPin.status, 200);
+      assert.equal(trailingSlashGoodPin.json.ok, true);
 
       for (let i = 0; i < 4; i++) {
         const bad = await httpReq({

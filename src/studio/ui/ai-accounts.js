@@ -1,7 +1,7 @@
 // Antigravity Quota Pill controller powered by GET /api/quota and SSE { k: 'quota' }.
 import { state } from '../core/state.js';
 import { $, el, fmtAgo, hhmm, pad2 } from '../core/env.js';
-import { t as tr } from '../../i18n/index.js';
+import { lang as curLang, t as tr } from '../../i18n/index.js';
 
 const level = (pct) => (pct >= 95 ? 'critical' : pct >= 80 ? 'warn' : 'normal');
 
@@ -64,7 +64,12 @@ export function renderAi() {
   card.classList.toggle('is-empty', rows.length === 0);
   if (!rows.length) {
     rowsEl.replaceChildren();
-    emptyEl.textContent = q?.error || (q?.available === false ? 'Antigravity state.vscdb unavailable.' : tr('ui.topBar.reading'));
+    emptyEl.textContent =
+      q?.error || q?.available === false
+        ? curLang() === 'vi'
+          ? 'Chưa đọc được dữ liệu hạn mức Antigravity IDE trên máy này.'
+          : 'Antigravity IDE quota database is not available on this machine.'
+        : tr('ui.topBar.reading');
     return;
   }
   rowsEl.replaceChildren();

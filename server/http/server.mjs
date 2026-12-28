@@ -238,7 +238,7 @@ export function createSentaiServer({
       broadcast({ k: 'chat', message });
       return sendJson(res, 200, { ok: true, message });
     }
-    if (pathname === '/api/pin/verify') {
+    if ((pathname.replace(/\/+$/, '') || '/') === '/api/pin/verify') {
       if (!pinGuard) return sendJson(res, 503, { ok: false, error: 'pin_unavailable' });
       const v = pinGuard.verify(ip, body.pin);
       if (v.locked) return sendJson(res, 429, { ok: false, locked: true, retryAfterMs: v.retryAfterMs });
@@ -292,6 +292,7 @@ export function createSentaiServer({
     if (!isAllowedHost(req, host)) return sendJson(res, 403, { error: 'forbidden_host' });
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     const { pathname } = url;
+    const cleanPath = pathname.replace(/\/+$/, '') || '/';
     const method = req.method || 'GET';
     if (method === 'POST' && !isSameOrigin(req)) return sendJson(res, 403, { error: 'cross_origin_forbidden' });
     const local = isLoopback(req);
@@ -302,7 +303,7 @@ export function createSentaiServer({
         ? sendHtml(403, PIN_REQUIRED_HTML)
         : sendJson(res, 403, { ok: false, error: 'pin_required', message: 'Set a PIN on localhost before remote access.' });
     }
-    if (!local && !(method === 'POST' && pathname === '/api/pin/verify') && !pinGuard.verifyCookie(req.headers.cookie)) {
+    if (!local && !(method === 'POST' && cleanPath === '/api/pin/verify') && !pinGuard.verifyCookie(req.headers.cookie)) {
       return method === 'GET' && (pathname === '/' || pathname === '/login') ? sendHtml(200, LOGIN_HTML) : sendJson(res, 401, { error: 'auth_required' });
     }
     if (method === 'GET' && pathname === '/stream') {
@@ -324,7 +325,12 @@ export function createSentaiServer({
       return sendJson(res, 200, { items: vault ? (q ? await vault.search(q) : await vault.list()) : [] });
     }
     if (method === 'GET' && pathname.startsWith('/api/vault/')) {
-      const item = vault ? await vault.get(decodeURIComponent(pathname.slice('/api/vault/'.length))) : null;
+      let sid;
+      try { sid = decodeURIComponent(pathname.slice('/api/vault/'.length)); } catch (err) {
+        if (err instanceof URIError) return sendJson(res, 400, { ok: false, error: 'invalid_sid' });
+        throw err;
+      }
+      const item = vault ? await vault.get(sid) : null;
       return item ? sendJson(res, 200, item) : sendJson(res, 404, { error: 'not_found' });
     }
     if (method === 'GET' && (pathname === '/api/system' || pathname === '/api/sys')) return sendJson(res, 200, normalizeTelemetry(telemetry ? await telemetry.snapshot() : null, sessions.size));

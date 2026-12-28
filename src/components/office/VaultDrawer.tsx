@@ -12,7 +12,6 @@ export default async function VaultDrawer() {
       </header>
       <div className="tabs vl-tabs" role="tablist" id="vault-tabs">
         <button className="tab" type="button" role="tab" data-vt="list" aria-selected="true">{t('vault.tabList')}</button>
-        <button className="tab" type="button" role="tab" data-vt="report" aria-selected="false">{t('vault.tabReport')}</button>
       </div>
       <div className="vl-search"><input id="vault-q" type="search" placeholder={t('vault.search')} aria-label={t('vault.search')} autoComplete="off" spellCheck={false} /></div>
       <div className="dr-body" id="vault-body"><p className="muted">{t('vault.loading')}</p></div>

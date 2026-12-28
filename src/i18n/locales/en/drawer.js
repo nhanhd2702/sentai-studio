@@ -23,7 +23,7 @@ export default {
   compose: {
     send: 'Send',
     demo: 'Demo: nothing goes to a real Agent.',
-    noSid: 'This session has no conversation id yet, so it can’t be messaged directly. Do one turn on the Mac and try again.',
+    noSid: 'This session has no conversation id yet, so it can’t be messaged directly. Do one turn on this PC and try again.',
     badPhoto: 'Couldn’t read that photo.',
     dropPhoto: 'Remove this photo',
     photosOnly: '(photos only)',
@@ -114,6 +114,7 @@ export default {
     none: 'Nothing to undo: the files are as they were, or were changed after that turn.',
     done: { one: '{n} file is back as it was before that turn. The one there before is kept in {dir}.', other: '{n} files are back as they were before that turn. The ones there before are kept in {dir}.' },
     donePlain: { one: '{n} file is back as it was before that turn.', other: '{n} files are back as they were before that turn.' },
+    doneSkipped: { one: '{n} skipped.', other: '{n} skipped.' },
     tell: 'Tell Agent', told: 'Agent was told.',
     tellNote: "Agent doesn't know its files were put back: tell it, so it reads them again before going on.",
   },

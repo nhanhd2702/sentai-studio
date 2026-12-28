@@ -54,9 +54,10 @@ function done(s, r, back) {
       ];
   const files = entries.map((x) => x.file).filter(Boolean);
   const skipped = Array.isArray(r.skipped) ? r.skipped : [];
-  const after = r.after != null ? String(r.after) : (skipped.length ? `${skipped.length} skipped` : '');
+  const after = r.after != null ? String(r.after) : '';
   const doneMsg = after ? tr('drawer.undo.done', { n: files.length, dir: after }) : tr('drawer.undo.donePlain', { n: files.length });
   box.append(el('h3', 'undo-h', tr('drawer.undo.btn')), el('p', 'undo-done', doneMsg));
+  if (skipped.length) box.append(el('p', 'undo-note', tr('drawer.undo.doneSkipped', { n: skipped.length })));
   const list = el('ul', 'undo-list');
   for (const x of entries) {
     const li = el('li', `is-${x.action}`); li.title = x.file;

@@ -125,7 +125,7 @@ export default {
     homeWorking: 'Working now',
     homeIdle: '{n} sessions resting, none running',
     homePlans: 'Plan limits',
-    homeMac: 'Mac',
+    homeMac: 'PC',
     sessions: 'Sessions',
     activity: 'Activity',
     approve: 'Approve',

@@ -60,6 +60,8 @@ export function isLoopback(req) {
   if (!req || req.viaTunnel) return false;
   if (getHeader(req, 'cf-connecting-ip')) return false;
   if (getHeader(req, 'x-forwarded-for')) return false;
+  if (getHeader(req, 'forwarded')) return false;
+  if (getHeader(req, 'x-real-ip')) return false;
   const addr = String(req.socket?.remoteAddress || '').trim();
   return LOOPBACK_ADDRS.has(addr);
 }
@@ -206,10 +208,10 @@ export function createPinGuard({
       return { ok: false, locked: false, attemptsLeft: limit };
     }
 
-    const candidateHex = typeof pin === 'string' ? hashPin(pin, state.salt) : '';
     const ok =
-      candidateHex.length > 0 &&
-      safeEqualBuf(Buffer.from(candidateHex, 'hex'), Buffer.from(state.pinHash, 'hex'));
+      typeof pin === 'string' &&
+      PIN_RE.test(pin) &&
+      safeEqualBuf(Buffer.from(hashPin(pin, state.salt), 'hex'), Buffer.from(state.pinHash, 'hex'));
 
     if (ok) {
       failures.delete(key);
