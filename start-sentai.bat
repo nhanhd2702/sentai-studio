@@ -1,11 +1,6 @@
 @echo off
 title Sentai Studio - 3D Agent Workspace
-set "SENTAI_DIR=D:\AI\Repos_Tools\sentai-studio"
-if exist "%SENTAI_DIR%" (
-    cd /d "%SENTAI_DIR%"
-) else (
-    cd /d "%~dp0"
-)
+cd /d "%~dp0"
 
 echo ==========================================================
 echo            SENTAI STUDIO - 3D AGENT WORKSPACE
