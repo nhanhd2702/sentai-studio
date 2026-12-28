@@ -194,15 +194,27 @@ function draw() {
 }
 
 /* ---------- the live stream ---------- */
+function normalizeSession(s) {
+  if (!s) return null;
+  const id = s.id || s.sid;
+  if (!id) return null;
+  const status = s.status === 'running' ? 'work' : s.status === 'idle' ? 'rest' : (s.status || 'rest');
+  return {
+    ...s,
+    id,
+    sid: s.sid || id,
+    dir: s.dir || s.cwd || '',
+    status,
+    lastAt: s.lastAt || s.lastEventAt || 0,
+  };
+}
 function apply(d) {
   if (d.k === 'snap') {
     S.sessions = new Map(
       (d.sessions || [])
-        .map((s) => {
-          const id = s.id || s.sid;
-          return id ? [id, { ...s, id }] : null;
-        })
+        .map(normalizeSession)
         .filter(Boolean)
+        .map((s) => [s.id, s])
     );
     if ('local' in d) {
       S.local = !!d.local;
@@ -212,9 +224,8 @@ function apply(d) {
       S.quota = d.quota || null;
     }
   } else if (d.k === 'sess' || d.k === 'ev' || d.k === 'stats') {
-    const s = d.session || d.s;
-    const id = s?.id || s?.sid;
-    if (s && id) S.sessions.set(id, { ...s, id });
+    const s = normalizeSession(d.session || d.s);
+    if (s) S.sessions.set(s.id, s);
   } else if (d.k === 'sess_evict' || d.k === 'gone') {
     S.sessions.delete(d.sid || d.id);
   } else if (d.k === 'perm') {

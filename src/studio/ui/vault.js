@@ -70,7 +70,9 @@ async function load(fresh = false) {
     const head = el('span', 'vl-row-h');
     head.append(el('b', 'vl-row-t', x.title || x.first || tr('vault.untitled')));
     if (x.gone) head.append(el('span', 'vl-badge', tr('vault.gone')));
-    b.append(head, el('span', 'vl-row-m', [project(x.cwd), when(x.end), tr('vault.msgs', { n: x.n })].filter(Boolean).join(' · ')));
+    const endTs = x.end ?? x.lastAt ?? 0;
+    const msgCount = x.n ?? x.turnCount ?? 0;
+    b.append(head, el('span', 'vl-row-m', [project(x.cwd), when(endTs), tr('vault.msgs', { n: msgCount })].filter(Boolean).join(' · ')));
     if (x.snip) b.append(el('span', 'vl-snip', `${x.snipBy === 'u' ? tr('vault.you') : tr('vault.agent')}: ${x.snip}`));
     else if (x.title && x.first) b.append(el('span', 'vl-snip', x.first));
     b.addEventListener('click', () => read(x.sid));
@@ -132,7 +134,10 @@ async function read(sid) {
   back.addEventListener('click', () => { open = null; load(); });
   if (!d?.ok) { body.replaceChildren(back, el('p', 'muted', tr('vault.gotIt'))); return; }
   const r = d.rec, top = el('div', 'vl-top');
-  top.append(back, el('h3', 'vl-title', r.title || tr('vault.untitled')), el('p', 'vl-row-m', [r.cwd, `${when(r.start)} – ${when(r.end)}`].filter(Boolean).join(' · ')));
+  const startTs = r.start ?? r.firstAt ?? 0;
+  const endTs = r.end ?? r.lastAt ?? 0;
+  const span = startTs || endTs ? [when(startTs), when(endTs)].filter(Boolean).join(' – ') : '';
+  top.append(back, el('h3', 'vl-title', r.title || tr('vault.untitled')), el('p', 'vl-row-m', [r.cwd, span].filter(Boolean).join(' · ')));
   if (r.gone) top.append(el('p', 'vl-gone', tr('vault.goneNote', { date: day(r.gone) })));
   else {
     // carry it on: its transcript is still there (in the folder it ran in)
@@ -142,10 +147,12 @@ async function read(sid) {
     top.append(row);
   }
   const msgs = el('div', 'vl-msgs');
-  for (const m of Array.isArray(r.msgs) ? r.msgs : []) {
+  const msgList = Array.isArray(r.msgs) ? r.msgs : (Array.isArray(r.turns) ? r.turns : []);
+  for (const m of msgList) {
     const role = m.r || (m.role === 'user' ? 'u' : 'c');
     const content = m.t ?? m.text ?? '';
-    const box = el('div', `vl-msg is-${role}`), who = el('small', 'vl-who', `${role === 'u' ? tr('vault.you') : tr('vault.agent')}${m.at ? ` · ${hhmm(m.at)}` : ''}`);
+    const msgTs = m.at ?? m.ts ?? 0;
+    const box = el('div', `vl-msg is-${role}`), who = el('small', 'vl-who', `${role === 'u' ? tr('vault.you') : tr('vault.agent')}${msgTs ? ` · ${hhmm(msgTs)}` : ''}`);
     const text = el('div', role === 'c' ? 'vl-md md' : 'vl-txt');
     if (role === 'c') text.append(mdBlocks(content)); else text.textContent = content;
     box.append(who, text); msgs.append(box);

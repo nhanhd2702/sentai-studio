@@ -25,7 +25,7 @@ const ATT = new Set(['wait', 'ask', 'fail', 'cired']);
 export const cap = (t) => (t ? t[0].toUpperCase() + t.slice(1) : t);
 // Consecutive events from the same session (or subagent) within four minutes share one card; alerts stand alone
 // with their actions, so "needs you" never hides inside a group.
-const KIND = { cmd: ['bash', 'test', 'testok', 'testfail', 'deploy', 'commit', 'push', 'release', 'cired', 'cigreen'], edit: ['edit', 'write'], read: ['read', 'grep', 'glob', 'skill'], web: ['web', 'fetch', 'mcp'], agent: ['agent', 'substart', 'substop'] };
+const KIND = { cmd: ['cmd', 'bash', 'review', 'test', 'testok', 'testfail', 'deploy', 'commit', 'push', 'release', 'cired', 'cigreen'], edit: ['edit', 'write'], read: ['read', 'grep', 'glob', 'skill'], web: ['web', 'fetch', 'mcp'], agent: ['agent', 'substart', 'substop'] };
 const typeFilter = new Set();
 const kindOk = (e) => !typeFilter.size || [...typeFilter].some((k) => KIND[k].includes(e.type));
 function lineOf(e) {
@@ -93,7 +93,7 @@ export function renderFeed() {
   $('att-count').hidden = !att; $('att-count').textContent = att;
 }
 let feedQueued = false;
-export function queueFeed() { if (feedQueued) return; feedQueued = true; requestAnimationFrame(() => { feedQueued = false; renderFeed(); if (state.selectedId && tab === 'act') renderActivity(); }); }
+export function queueFeed() { if (feedQueued) return; feedQueued = true; requestAnimationFrame(() => { feedQueued = false; renderFeed(); renderHud(); if (state.selectedId && tab === 'act') renderActivity(); }); }
 export function addFeed(e) { state.feed.push(e); if (state.feed.length > 150) state.feed = state.feed.slice(-150); queueFeed(); }
 export function openFromRow(b) { if (b.dataset.agent) openSession(b.dataset.sess, { tab: 'subs', agent: b.dataset.agent }); else openSession(b.dataset.sess); }
 function setFilter(f) { feedFilter = f; $('flt-all').setAttribute('aria-pressed', String(f === 'all')); $('flt-att').setAttribute('aria-pressed', String(f === 'att')); renderFeed(); }
