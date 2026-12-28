@@ -15,7 +15,7 @@ import {
   isTunnelAllowedPost,
   createPinGuard,
 } from '../../server/http/auth.mjs';
-import { createSentaiServer } from '../../server/http/server.mjs';
+import { createSentaiServer, clientIp, isAllowedHost } from '../../server/http/server.mjs';
 
 function httpReq({ port, method = 'GET', path: reqPath = '/', headers = {}, body = null }) {
   return new Promise((resolve, reject) => {
@@ -249,7 +249,7 @@ describe('Sentai HTTP/SSE server integration', () => {
         error: 'failed',
       });
 
-      // Remote POST /api/prefs is 403 even before any PIN is configured
+      // Remote pre-PIN access fails closed (403) across admin, undo, and sensitive GET routes
       const prePinRemotePrefs = await httpReq({
         port,
         method: 'POST',
@@ -258,10 +258,39 @@ describe('Sentai HTTP/SSE server integration', () => {
         body: { lang: 'en' },
       });
       assert.equal(prePinRemotePrefs.status, 403);
+      const prePinRemoteUndo = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/undo',
+        headers: { 'x-forwarded-for': '203.0.113.5' },
+        body: { id: 's1', action: 'plan' },
+      });
+      assert.equal(prePinRemoteUndo.status, 403);
+      assert.equal(prePinRemoteUndo.json.error, 'pin_required');
+      const prePinRemoteVault = await httpReq({
+        port,
+        path: '/api/vault',
+        headers: { 'x-forwarded-for': '203.0.113.5' },
+      });
+      assert.equal(prePinRemoteVault.status, 403);
+      assert.equal(prePinRemoteVault.json.error, 'pin_required');
 
-      // DNS rebinding Host check & cross-origin POST check
+      // Pre-PIN remote GET / returns 403 HTML notice
+      const prePinRemoteHome = await httpReq({
+        port,
+        path: '/',
+        headers: { 'x-forwarded-for': '203.0.113.5' },
+      });
+      assert.equal(prePinRemoteHome.status, 403);
+      assert.match(prePinRemoteHome.headers['content-type'], /text\/html/);
+
+      // DNS rebinding Host check, malformed Host check (403 not 500), non-object JSON POST (400), & cross-origin POST check
       const badHost = await httpReq({ port, path: '/api/quota', headers: { host: 'evil.example' } });
       assert.equal(badHost.status, 403);
+      const malformedHost = await httpReq({ port, path: '/api/quota', headers: { host: '[bad' } });
+      assert.equal(malformedHost.status, 403);
+      const nonObjectPost = await httpReq({ port, method: 'POST', path: '/api/prefs', body: ['invalid'] });
+      assert.equal(nonObjectPost.status, 400);
       const crossOrigin = await httpReq({
         port,
         method: 'POST',
@@ -277,11 +306,14 @@ describe('Sentai HTTP/SSE server integration', () => {
       assert.equal(quotaRes.json.available, true);
       assert.equal(quotaRes.json.rows[0].pct, 25);
 
-      // GET /api/live?since=-1
+      // GET /api/live?since=-1 and restart fallback when since > seq
       const liveRes = await httpReq({ port, path: '/api/live?since=-1' });
       assert.equal(liveRes.status, 200);
       assert.equal(liveRes.json.msgs[0].k, 'snap');
       assert.equal(liveRes.json.msgs[0].sessions.length, 1);
+      const futureSeqRes = await httpReq({ port, path: '/api/live?since=99' });
+      assert.equal(futureSeqRes.status, 200);
+      assert.equal(futureSeqRes.json.msgs[0].k, 'snap');
       const sess = liveRes.json.msgs[0].sessions[0];
       assert.equal(sess.squad.id, 'dev');
       assert.equal(sess.ranger, 'green');
@@ -414,5 +446,41 @@ describe('Sentai HTTP/SSE server integration', () => {
       await srv.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test('clientIp and isAllowedHost prevent header spoofing and allow LAN IPs on wildcard bind', () => {
+    // Only trust forwarding headers when socket remoteAddress is loopback
+    assert.equal(
+      clientIp({ socket: { remoteAddress: '127.0.0.1' }, headers: { 'cf-connecting-ip': '203.0.113.7' } }),
+      '203.0.113.7'
+    );
+    assert.equal(
+      clientIp({ socket: { remoteAddress: '::ffff:127.0.0.1' }, headers: { 'x-forwarded-for': '198.51.100.4, 10.0.0.1' } }),
+      '198.51.100.4'
+    );
+    assert.equal(
+      clientIp({ socket: { remoteAddress: '192.168.1.99' }, headers: { 'cf-connecting-ip': '1.1.1.1', 'x-forwarded-for': '2.2.2.2' } }),
+      '192.168.1.99'
+    );
+
+    // Wildcard bind (0.0.0.0 / ::) allows private/link-local IP literals, rejects domain names
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '192.168.1.50:4320' } }, '0.0.0.0'), true);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: 'evil.example.com' } }, '0.0.0.0'), false);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '[bad' } }, '0.0.0.0'), false);
+    assert.equal(isAllowedHost({ socket: { remoteAddress: '192.168.1.99' }, headers: { host: '192.168.1.50:4320' } }, '127.0.0.1'), false);
+
+    // Spoofed CF-Connecting-IP from non-loopback socket must NOT unlock *.trycloudflare.com
+    assert.equal(
+      isAllowedHost({ socket: { remoteAddress: '203.0.113.10' }, headers: { host: 'demo.trycloudflare.com', 'cf-connecting-ip': '203.0.113.11' } }, '127.0.0.1'),
+      false
+    );
+    assert.equal(
+      isAllowedHost({ socket: { remoteAddress: '127.0.0.1' }, headers: { host: 'demo.trycloudflare.com', 'cf-connecting-ip': '203.0.113.11' } }, '127.0.0.1'),
+      true
+    );
+    assert.equal(
+      isAllowedHost({ socket: { remoteAddress: '203.0.113.10' }, viaTunnel: true, headers: { host: 'demo.trycloudflare.com' } }, '127.0.0.1'),
+      true
+    );
   });
 });

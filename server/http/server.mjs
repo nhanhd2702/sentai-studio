@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { classifySquad, classifyTool } from '../squads/classifier.mjs';
@@ -13,6 +14,8 @@ const FEED_LIMIT = 150;
 const CHAT_LIMIT = 200;
 const COOKIE_TTL_SEC = 24 * 60 * 60;
 const EMPTY_QUOTA = { available: false, account: null, picked: 0, rows: [], updatedAt: 0 };
+const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const PIN_REQUIRED_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentai Studio — PIN Required</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1220;color:#e5edf7;font-family:system-ui,sans-serif}main{width:min(92vw,360px);padding:24px;border-radius:14px;background:#131d31;border:1px solid #263653}h1{margin:0 0 8px;font-size:1.2rem;color:#00acc1}p{margin:0;font-size:.92rem;color:#9eb1cc}</style></head><body><main><h1>Sentai Studio</h1><p>Set a PIN on localhost before remote access.</p></main></body></html>`;
 const LOGIN_HTML = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentai Studio — PIN Login</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b1220;color:#e5edf7;font-family:system-ui,sans-serif}form{width:min(92vw,340px);padding:24px;border-radius:14px;background:#131d31;border:1px solid #263653;display:grid;gap:12px}h1{margin:0;font-size:1.2rem;color:#00acc1}p{margin:0;font-size:.88rem;color:#9eb1cc}input,button{padding:11px 12px;border-radius:10px;border:1px solid #304569;font-size:1rem}input{background:#0b1220;color:#fff;letter-spacing:.18em;text-align:center}button{background:#1e88e5;color:#fff;border:0;font-weight:600;cursor:pointer}#err{min-height:1.1em;color:#ef5350;font-size:.85rem}</style></head><body><form id="f"><h1>Sentai Studio</h1><p>Enter PIN (6-10 digits) to continue.</p><input id="p" type="password" inputmode="numeric" pattern="[0-9]{6,10}" maxlength="10" autocomplete="one-time-code" required><button type="submit">Unlock</button><div id="err"></div></form><script>f.onsubmit=async e=>{e.preventDefault();err.textContent='';const r=await fetch('/api/pin/verify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pin:p.value})});if(r.ok){location.href='/';return;}const d=await r.json().catch(()=>({}));err.textContent=r.status===429?'Too many attempts. Try again later.':(d.error||'Invalid PIN');};</script></body></html>`;
 
 function sendJson(res, status, data, extraHeaders = {}) {
@@ -32,25 +35,50 @@ function readJsonBody(req) {
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8').trim();
       if (!raw) return resolve({});
-      try { resolve(JSON.parse(raw)); } catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return reject(Object.assign(new Error('JSON object required'), { status: 400 }));
+        resolve(parsed);
+      } catch { reject(Object.assign(new Error('Invalid JSON'), { status: 400 })); }
     });
     req.on('error', reject);
   });
 }
 
+const isSocketLoopback = (req) => LOOPBACK_ADDRS.has(String(req?.socket?.remoteAddress || '').trim());
+
 function parseHostname(h) {
   const raw = String(h || '').trim().toLowerCase();
-  if (!raw) return '';
-  if (raw.startsWith('[')) return raw.includes(']') ? raw.slice(1, raw.indexOf(']')) : raw;
-  return raw.includes(':') ? raw.slice(0, raw.indexOf(':')) : raw;
+  if (!raw || /\s/.test(raw)) return '';
+  if (raw.startsWith('[')) {
+    const end = raw.indexOf(']');
+    if (end <= 1) return '';
+    const rest = raw.slice(end + 1);
+    return !rest || /^:\d+$/.test(rest) ? raw.slice(1, end) : '';
+  }
+  const idx = raw.indexOf(':');
+  if (idx === -1) return raw;
+  return raw.indexOf(':', idx + 1) === -1 && /^\d+$/.test(raw.slice(idx + 1)) ? raw.slice(0, idx) : '';
 }
 
-function isAllowedHost(req, configuredHost) {
-  const hostname = parseHostname(req.headers?.host);
+function isLocalOrPrivateIp(hostname) {
+  const ip = hostname.startsWith('::ffff:') ? hostname.slice(7) : hostname;
+  if (!net.isIP(ip)) return false;
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)) return true;
+  } else if (/^f[cd]/i.test(ip) || /^fe80:/i.test(ip)) return true;
+  return Object.values(os.networkInterfaces()).flat().some((info) => info && info.address.toLowerCase() === hostname);
+}
+
+export function isAllowedHost(req, configuredHost) {
+  const hostname = parseHostname(req?.headers?.host);
   if (!hostname) return false;
   const cfg = parseHostname(configuredHost);
   if (['localhost', '127.0.0.1', '::1'].includes(hostname) || (cfg && hostname === cfg)) return true;
-  return Boolean(req.viaTunnel || req.headers?.['cf-connecting-ip']) && hostname.endsWith('.trycloudflare.com');
+  if ((cfg === '0.0.0.0' || cfg === '::') && isLocalOrPrivateIp(hostname)) return true;
+  const viaTunnel = Boolean(req?.viaTunnel || (req?.headers?.['cf-connecting-ip'] && isSocketLoopback(req)));
+  return viaTunnel && hostname.endsWith('.trycloudflare.com') && hostname.length > 18;
 }
 
 function isSameOrigin(req) {
@@ -59,9 +87,15 @@ function isSameOrigin(req) {
   try { return new URL(origin).host.toLowerCase() === String(req.headers?.host || '').toLowerCase(); } catch { return false; }
 }
 
-const clientIp = (req) => String(req.headers?.['cf-connecting-ip'] || '').trim()
-  || String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim()
-  || String(req.socket?.remoteAddress || 'unknown');
+export function clientIp(req) {
+  if (isSocketLoopback(req)) {
+    const cf = String(req.headers?.['cf-connecting-ip'] || '').trim();
+    if (cf) return cf;
+    const xff = String(req.headers?.['x-forwarded-for'] || '').trim();
+    if (xff) return xff.split(',')[0].trim();
+  }
+  return String(req?.socket?.remoteAddress || '').trim() || 'unknown';
+}
 
 const makeCookieHeader = (req, token) =>
   `sentai_auth=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_TTL_SEC}${req.headers?.['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
@@ -129,17 +163,11 @@ export function createSentaiServer({
   }
 
   const getSessionList = () => Array.from(sessions.values()).sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0));
-
-  function buildSnap(req) {
+  const buildSnap = (req) => {
     const list = getSessionList();
-    const stats = {
-      total: list.length,
-      running: list.filter((s) => s.status === 'running').length,
-      stuck: list.filter((s) => Boolean(s.stuck)).length,
-      danger: list.filter((s) => Boolean(s.danger)).length,
-    };
+    const stats = { total: list.length, running: list.filter((s) => s.status === 'running').length, stuck: list.filter((s) => Boolean(s.stuck)).length, danger: list.filter((s) => Boolean(s.danger)).length };
     return { k: 'snap', lang: getLang(), sessions: list, feed: feed.slice(-100), stats, quota: cachedQuota, local: req ? isLoopback(req) : true, todos: [], chat: chat.slice(-100) };
-  }
+  };
 
   function publishSession(raw) {
     if (!raw?.sid) return null;
@@ -194,9 +222,7 @@ export function createSentaiServer({
     return cachedQuota;
   }
 
-  const keepAliveTimer = setInterval(() => {
-    for (const res of sseClients) if (!res.writableEnded) res.write(': keepalive\n\n');
-  }, keepAliveMs);
+  const keepAliveTimer = setInterval(() => { for (const res of sseClients) if (!res.writableEnded) res.write(': keepalive\n\n'); }, keepAliveMs);
   keepAliveTimer.unref?.();
 
   async function handlePost(pathname, req, res, local, ip, body) {
@@ -206,10 +232,7 @@ export function createSentaiServer({
       const message = { id: `m-${Date.now()}-${chat.length}`, sender: String(body.sender || 'Alpha').slice(0, 40), role: String(body.role || 'user').slice(0, 20), text, at: Date.now() };
       chat.push(message);
       if (chat.length > CHAT_LIMIT) chat.shift();
-      if (resolvedChatFile) {
-        fs.mkdirSync(path.dirname(resolvedChatFile), { recursive: true });
-        fs.writeFileSync(resolvedChatFile, JSON.stringify(chat, null, 2) + '\n', 'utf8');
-      }
+      if (resolvedChatFile) { fs.mkdirSync(path.dirname(resolvedChatFile), { recursive: true }); fs.writeFileSync(resolvedChatFile, JSON.stringify(chat, null, 2) + '\n', 'utf8'); }
       broadcast({ k: 'chat', message });
       return sendJson(res, 200, { ok: true, message });
     }
@@ -264,22 +287,22 @@ export function createSentaiServer({
   }
 
   async function handleRequest(req, res) {
-    const url = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+    if (!isAllowedHost(req, host)) return sendJson(res, 403, { error: 'forbidden_host' });
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
     const { pathname } = url;
     const method = req.method || 'GET';
-    if (!isAllowedHost(req, host)) return sendJson(res, 403, { error: 'forbidden_host' });
     if (method === 'POST' && !isSameOrigin(req)) return sendJson(res, 403, { error: 'cross_origin_forbidden' });
-
     const local = isLoopback(req);
+    const sendHtml = (status, html) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(html); };
     if (!local && method === 'POST' && !isTunnelAllowedPost(pathname)) return sendJson(res, 403, { error: 'forbidden_remote_action' });
-    if (!local && pinGuard?.hasPin?.() && !(method === 'POST' && pathname === '/api/pin/verify') && !pinGuard.verifyCookie(req.headers.cookie)) {
-      if (method === 'GET' && (pathname === '/' || pathname === '/login')) {
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        return res.end(LOGIN_HTML);
-      }
-      return sendJson(res, 401, { error: 'auth_required' });
+    if (!local && !pinGuard?.hasPin?.()) {
+      return method === 'GET' && (pathname === '/' || pathname === '/login')
+        ? sendHtml(403, PIN_REQUIRED_HTML)
+        : sendJson(res, 403, { ok: false, error: 'pin_required', message: 'Set a PIN on localhost before remote access.' });
     }
-
+    if (!local && !(method === 'POST' && pathname === '/api/pin/verify') && !pinGuard.verifyCookie(req.headers.cookie)) {
+      return method === 'GET' && (pathname === '/' || pathname === '/login') ? sendHtml(200, LOGIN_HTML) : sendJson(res, 401, { error: 'auth_required' });
+    }
     if (method === 'GET' && pathname === '/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
       res.flushHeaders?.();
@@ -290,7 +313,7 @@ export function createSentaiServer({
     }
     if (method === 'GET' && pathname === '/api/live') {
       const since = Number.parseInt(url.searchParams.get('since') ?? '-1', 10);
-      const msgs = Number.isNaN(since) || since < 0 || (ring.length > 0 && since < ring[0].seq - 1) ? [buildSnap(req)] : ring.filter((i) => i.seq > since).map((i) => i.msg);
+      const msgs = Number.isNaN(since) || since < 0 || since > seq || ring.length === 0 || since < ring[0].seq - 1 ? [buildSnap(req)] : ring.filter((i) => i.seq > since).map((i) => i.msg);
       return sendJson(res, 200, { seq, msgs });
     }
     if (method === 'GET' && pathname === '/api/quota') return sendJson(res, 200, await refreshQuota());
@@ -302,22 +325,14 @@ export function createSentaiServer({
       const item = vault ? await vault.get(decodeURIComponent(pathname.slice('/api/vault/'.length))) : null;
       return item ? sendJson(res, 200, item) : sendJson(res, 404, { error: 'not_found' });
     }
-    if (method === 'GET' && (pathname === '/api/system' || pathname === '/api/sys')) {
-      return sendJson(res, 200, normalizeTelemetry(telemetry ? await telemetry.snapshot() : null, sessions.size));
-    }
+    if (method === 'GET' && (pathname === '/api/system' || pathname === '/api/sys')) return sendJson(res, 200, normalizeTelemetry(telemetry ? await telemetry.snapshot() : null, sessions.size));
     if (method === 'GET' && pathname === '/api/chat') return sendJson(res, 200, { messages: chat.slice(-100) });
-
     if (method === 'POST') {
       let body;
       try { body = await readJsonBody(req); } catch (err) { return sendJson(res, err.status || 400, { ok: false, error: err.message }); }
       if ((await handlePost(pathname, req, res, local, clientIp(req), body)) !== false) return;
     }
-
-    if (nextHandler) {
-      req.headers['x-sentai-lang'] = getLang();
-      req.headers['x-office-lang'] = getLang();
-      return nextHandler(req, res);
-    }
+    if (nextHandler) { req.headers['x-sentai-lang'] = getLang(); req.headers['x-office-lang'] = getLang(); return nextHandler(req, res); }
     sendJson(res, 404, { error: 'not_found' });
   }
 
