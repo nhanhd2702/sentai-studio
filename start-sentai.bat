@@ -36,7 +36,7 @@ echo.
 
 set NODE_ENV=production
 set SENTAI_PORT=4320
-start "" "http://localhost:4320"
+start /b powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i-lt 40;$i++){try{$r=Invoke-WebRequest -Uri 'http://127.0.0.1:4320/api/quota' -UseBasicParsing -TimeoutSec 2;if($r.StatusCode -eq 200){Start-Process 'http://localhost:4320';break}}catch{};Start-Sleep -Milliseconds 500}"
 node server/index.mjs
 
 if %ERRORLEVEL% NEQ 0 (
