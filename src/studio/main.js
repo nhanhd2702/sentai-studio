@@ -114,6 +114,7 @@ import * as uiTicks from './ui/ticks.js';
 import * as lifeYourTurn from './life/your-turn.js';
 import * as lifeIncidents from './life/incidents.js';
 import * as audioSfx from './audio/sfx.js';
+import * as audioAmbient from './audio/ambient.js';
 import * as uiPermissions from './ui/permissions.js';
 import * as uiPhone from './ui/phone.js';
 import * as uiNotify from './ui/notify.js';
@@ -234,6 +235,7 @@ const MODULES = [
   lifeYourTurn,
   lifeIncidents,
   audioSfx,
+  audioAmbient,
   uiPermissions,
   uiPhone,
   uiNotify,
@@ -250,7 +252,7 @@ const MODULES = [
 // register default Sentai HQ Office theme
 state.themes = { office: OFFICE_THEME };
 const LIST = new Set([coreEnv, uiEventText, uiIcons, peopleWorkers, uiLite, uiActivity, uiSessionDrawer, uiMacDrawer, uiVault, uiTopbar, uiKanban,
-  interactPlaceCards, uiSettings, uiGroupChat, uiGroupChatView, uiStuck, uiMacApprove, uiModels, uiCacheWords, netLive, lifeYourTurn, audioSfx, uiPermissions,
+  interactPlaceCards, uiSettings, uiGroupChat, uiGroupChatView, uiStuck, uiMacApprove, uiModels, uiCacheWords, netLive, lifeYourTurn, audioSfx, audioAmbient, uiPermissions,
   uiPhone, uiNotify, demoDemo, replayReplay, replayTimeline, uiTicks]);
 const done = new Set();
 let started = false;

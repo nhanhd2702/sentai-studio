@@ -2,6 +2,14 @@
 import { reduceMotion, replay } from '../core/env.js';
 
 export let sfx;
+const toggleListeners = new Set();
+
+/** Register a callback invoked whenever sfx.set(v) toggles master sound. Returns an unsubscribe function. */
+export function onSfxToggle(fn) {
+  if (typeof fn !== 'function') return () => {};
+  toggleListeners.add(fn);
+  return () => { toggleListeners.delete(fn); };
+}
 
 export function setup() {
   /* ---------- sounds: synthesized in the browser (no files), each kind rate-limited, muted with one switch ---------- */
@@ -64,7 +72,14 @@ export function setup() {
     const GAP = { pock: 0.25, shutter: 0.4, mixue: 8, bell: 0.6, water: 1.5, clap: 1.5, ding: 1, key: 0.18, perm: 1, turn: 1.5, print: 1, deploy: 3, siren: 4, alarm: 1.5, meow: 0.8, pop: 0.15, bloop: 0.5, brew: 1.5, rustle: 0.25, click: 0.08, coin: 0.4, beep: 0.5, micro: 1.2, buzz: 0.6, thud: 2, thunder: 5 };
     return {
       get on() { return on; },
-      set(v) { on = v; try { localStorage.setItem('office-sound', v ? 'on' : 'off'); } catch { /* storage blocked */ } if (v) unlock(); },
+      set(v) {
+        on = v;
+        try { localStorage.setItem('office-sound', v ? 'on' : 'off'); } catch { /* storage blocked */ }
+        if (v) unlock();
+        for (const fn of toggleListeners) {
+          try { fn(Boolean(on)); } catch { /* listener error */ }
+        }
+      },
       play(name) {
         if (!on || replay.on || !ctx || ctx.state !== 'running' || reduceMotion && name === 'key') return;
         const now = ctx.currentTime; if (now - (last.get(name) ?? -9) < (GAP[name] || 0.2)) return;
