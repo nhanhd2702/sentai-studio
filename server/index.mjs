@@ -14,15 +14,20 @@ import { createPinGuard } from './http/auth.mjs';
 import { createSentaiServer } from './http/server.mjs';
 import { createTaskStore } from './secretary/tasks.mjs';
 import { createDispatcher } from './secretary/dispatcher.mjs';
+import { parseCliArgs, writePidRecord, removePidRecord } from './lifecycle.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
-const isDev = process.argv.includes('--dev') || process.env.NODE_ENV === 'development';
+const cli = parseCliArgs(process.argv, process.env);
+const isDev = cli.isDev;
 process.env.NODE_ENV = isDev ? 'development' : 'production';
 
-const host = process.env.SENTAI_HOST || '127.0.0.1';
-const port = Number(process.env.SENTAI_PORT) || 4320;
-const dataDir = resolveDataDir(rootDir, process.env);
+const host = cli.host;
+const port = cli.port;
+const dataDir = resolveDataDir(
+  rootDir,
+  cli.dataDir ? { ...process.env, SENTAI_DATA_DIR: cli.dataDir } : process.env
+);
 const prefs = createPrefs(dataDir);
 const squadConfig = loadSquadConfig(dataDir);
 const undo = createUndo({ dir: path.join(dataDir, 'undo') });
@@ -86,8 +91,29 @@ sentai = createSentaiServer({
   nextHandler,
 });
 
-await sentai.listen(port, host);
-console.log(`Sentai Studio listening at http://${host}:${port}`);
+let bound;
+try {
+  bound = await sentai.listen(port, host);
+} catch (err) {
+  if (err?.code === 'EADDRINUSE') {
+    console.error(
+      `[sentai-server] Port ${port} on ${host} is already in use (EADDRINUSE). ` +
+        `Cổng ${port} đang được sử dụng — hãy dừng tiến trình cũ hoặc chọn cổng khác bằng --port <port>.`
+    );
+  } else {
+    console.error('[sentai-server] Failed to start HTTP server:', err?.message || err);
+  }
+  process.exit(1);
+}
+
+const activePort = bound?.port || port;
+writePidRecord(dataDir, {
+  pid: process.pid,
+  port: activePort,
+  host,
+  startedAt: Date.now(),
+});
+console.log(`Sentai Studio listening at http://${host}:${activePort}`);
 
 if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && !pinGuard.hasPin()) {
   console.warn('[sentai-auth] Bound to non-loopback host without a PIN configured yet.');
@@ -112,9 +138,18 @@ async function shutdown() {
   clearInterval(quotaTimer);
   clearInterval(vaultTimer);
   brainWatcher.stop();
+  removePidRecord(dataDir, process.pid);
   await sentai.close();
   process.exit(0);
 }
+
+process.on('exit', () => {
+  try {
+    removePidRecord(dataDir, process.pid);
+  } catch {
+    // Best-effort PID cleanup on process exit.
+  }
+});
 
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());

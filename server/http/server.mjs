@@ -144,6 +144,7 @@ export function createSentaiServer({
   taskStore = null, dispatcher = null, lanHostProvider = defaultLanInfo,
 } = {}) {
   const sessions = new Map();
+  const startedAt = Date.now();
   const feed = [];
   const ring = [];
   const sseClients = new Set();
@@ -344,6 +345,21 @@ export function createSentaiServer({
     }
     if (!local && !(method === 'POST' && cleanPath === '/api/pin/verify') && !pinGuard.verifyCookie(req.headers.cookie)) {
       return method === 'GET' && (pathname === '/' || pathname === '/login') ? sendHtml(200, LOGIN_HTML) : sendJson(res, 401, { error: 'auth_required' });
+    }
+    if (method === 'GET' && cleanPath === '/api/health') {
+      const addr = server.address();
+      const activePort = typeof addr === 'object' && addr?.port ? addr.port : port;
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'sentai-studio',
+        version: '0.1.0',
+        pid: process.pid,
+        port: activePort,
+        host,
+        uptimeSec: Math.max(0, Math.floor((Date.now() - startedAt) / 1000)),
+        sessions: sessions.size,
+        theme: getTheme(),
+      });
     }
     if (method === 'GET' && pathname === '/stream') {
       res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
