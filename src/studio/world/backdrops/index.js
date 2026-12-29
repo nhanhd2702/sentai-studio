@@ -167,7 +167,9 @@ export function setup() {
   }
   THEME = THEMES.office;
   const initial = state.themeId || readStoredTheme();
+  const prevId = currentThemeId;
   setTheme(initial, { apply: false, persist: false });
+  if (currentThemeId === prevId) notifyThemeListeners(currentThemeId, THEME?.contract);
   if (!state.nightManual) setNight(isNightHour()); else setNight(night);
   setInterval(() => { if (!state.nightManual && night !== isNightHour()) setNight(isNightHour()); }, 1000);
 }
