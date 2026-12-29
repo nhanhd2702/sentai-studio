@@ -3,6 +3,13 @@
 import SettingsPanel from './SettingsPanel';
 import { getT } from '@/i18n/server';
 
+const THEMES = [
+  ['office', 'sc-office'],
+  ['garden', 'sc-garden'],
+  ['mountain', 'sc-mountain'],
+  ['city', 'sc-city'],
+] as const;
+
 export default async function TopBar() {
   const t = await getT();
   const isVi = t.lang === 'vi';
@@ -12,7 +19,57 @@ export default async function TopBar() {
         <span className="logo" data-icon="logo"></span>
         <span>Sentai Studio</span>
         <span className="tb-clock" id="clock">--:--</span>
-        <span className="demo-chip" id="theme-pill" title={isVi ? 'Chủ đề không gian 3D' : '3D world theme'}>Sentai HQ</span>
+        <div className="pop-wrap theme-wrap">
+          <button
+            id="btn-theme"
+            className="tb-btn theme-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="pop-theme"
+            title={t('ui.topBar.theme.title')}
+            aria-label={t('ui.topBar.theme.title')}
+          >
+            <span data-icon="palette"></span>
+            <span id="theme-pill">{t('ui.topBar.scenes.office')}</span>
+          </button>
+          <div className="pop pop-theme" id="pop-theme" hidden role="dialog" aria-label={t('ui.topBar.theme.title')}>
+            <h3>{t('ui.topBar.theme.title')}</h3>
+            <div className="st-cards st-cards--2">
+              {THEMES.map(([k, art]) => (
+                <button key={k} type="button" className="scene" data-theme={k} aria-pressed={k === 'office' ? 'true' : 'false'}>
+                  <span className={`sc-art ${art}`}></span>
+                  <b>{t(`ui.topBar.scenes.${k}`)}</b>
+                  <small>{t(`ui.topBar.scenes.${k}Sub`)}</small>
+                </button>
+              ))}
+            </div>
+            <h3>{t('ui.topBar.theme.ambientTitle')}</h3>
+            <div className="ambient-row">
+              <button
+                id="btn-ambient"
+                type="button"
+                className="tgl ambient-tgl"
+                role="switch"
+                aria-checked="true"
+                aria-label={t('ui.topBar.theme.ambientTitle')}
+              >
+                <span id="ambient-sound-lbl">{t('ui.topBar.theme.sounds.office')}</span>
+                <i></i>
+              </button>
+              <input
+                id="ambient-vol"
+                className="ambient-vol"
+                type="range"
+                min="0"
+                max="100"
+                step="5"
+                defaultValue="30"
+                title={t('ui.topBar.theme.ambientVol')}
+                aria-label={t('ui.topBar.theme.ambientVol')}
+              />
+            </div>
+          </div>
+        </div>
         <span className="demo-chip" id="demo-chip" hidden>DEMO<span className="demo-more"> · {t('ui.topBar.sampleData')}</span></span>
         <span className="demo-chip replay-chip" id="replay-chip" hidden></span>
         <span className="demo-chip megazord-pill" id="megazord-pill" hidden aria-live="polite">

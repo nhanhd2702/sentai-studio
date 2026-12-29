@@ -16,6 +16,7 @@ import { onPerm, perms, renderPerms, reportPresence } from '../ui/permissions.js
 import { renderPhone } from '../ui/topbar.js';
 import { setMegazord, setTasks } from '../ui/kanban.js';
 import { setTenure } from '../people/farewell.js';
+import { setTheme } from '../world/backdrops/index.js';
 import { logLine } from './demo-log.js';
 import { t as tr } from '../../i18n/index.js';
 
@@ -287,6 +288,7 @@ export function applyMsg(d, quiet = false) {
     state.stats = d.stats || {}; renderFeed();
     if ('tasks' in d) setTasks(d.tasks);
     if ('megazord' in d) setMegazord(d.megazord);
+    if (d.theme) setTheme(d.theme, { apply: true, persist: false });
     if ('local' in d) {   // only the live snapshot carries these
       perms.clear(); for (const p of d.perms || []) perms.set(p.id, p); renderPerms(); reportPresence();
       if (!quiet) chatLoad();   // (the group chat as it is now: after a reconnect, what was missed)
@@ -317,6 +319,7 @@ export function applyMsg(d, quiet = false) {
   else if (d.k === 'todos') { state.todos = d.todos || []; onTodos(); }
   else if (d.k === 'tasks') setTasks(d.tasks);
   else if (d.k === 'megazord') setMegazord(d.megazord);
+  else if (d.k === 'theme') { if (d.theme) setTheme(d.theme, { apply: true, persist: false }); }
   else if (d.k === 'phone') { state.phoneApprove = !!d.approve; state.phoneTasks = !!d.tasks; for (const c of [...$('perm-stack').children]) c.remove(); renderPerms(); reportPresence(); if (!$('phone-modal').hidden) renderPhone(); }
   else if (d.k === 'acctlogin') acctLogin(d);
   else if (d.k === 'acctswitch') acctSwitched(d);

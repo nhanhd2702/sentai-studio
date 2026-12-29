@@ -7,7 +7,7 @@ import { getT } from '@/i18n/server';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const LAYOUTS = ['cozy', 'pro', 'hq'] as const;
-const SCENES = [['city', 'sc-city'], ['country', 'sc-country'], ['beach', 'sc-beach']] as const;
+const SCENES = [['office', 'sc-office'], ['garden', 'sc-garden'], ['mountain', 'sc-mountain'], ['city', 'sc-city']] as const;
 const TIMES = ['auto', 'day', 'night'] as const;
 const LOOKS = ['toy', 'pixar'] as const;
 const QUALITY = [['auto', 0], ['low', 1], ['medium', 2], ['high', 3]] as const;
@@ -49,7 +49,7 @@ export default async function SettingsPanel() {
           <p className="pop-note">{t('settings.layoutNote')}</p>
 
           <h3>{t('ui.topBar.scenery')}</h3>
-          <div className="st-cards st-cards--3">
+          <div className="st-cards st-cards--2">
             {SCENES.map(([k, art]) => (
               <button key={k} type="button" className="scene" data-scene={k} aria-pressed="false"><span className={`sc-art ${art}`}></span><b>{t(`ui.topBar.scenes.${k}`)}</b><small>{t(`ui.topBar.scenes.${k}Sub`)}</small></button>
             ))}
@@ -124,7 +124,7 @@ export default async function SettingsPanel() {
           <div className="pop-toggles">{toggle('coach', true)}</div>
           <p className="pop-note">{t('settings.coachNote')}</p>
           <h3>{t('settings.behaviour')}</h3>
-          <div className="pop-toggles">{toggle('sound', true)}{toggle('perm', true)}{toggle('drill', true)}</div>
+          <div className="pop-toggles">{toggle('sound', true)}{toggle('ambient', true)}{toggle('perm', true)}{toggle('drill', true)}</div>
           <div className="pop-acts"><button id="btn-tips" className="tb-btn" type="button"><span data-icon="sparkle"></span><span className="lbl">{t('tips.again')}</span></button></div>
           {/* the models of a session and its subagents (src/office/ui/models.js fills it in from the server; on the Mac only) */}
           <div className="st-loop" id="st-models" hidden>

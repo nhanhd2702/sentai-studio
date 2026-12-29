@@ -99,6 +99,7 @@ import * as interactPlaceCards from './interact/place-cards.js';
 import * as uiWhiteboard from './ui/whiteboard.js';
 import * as uiLookSwitch from './ui/look-switch.js';
 import * as uiSettings from './ui/settings.js';
+import * as uiThemeSwitcher from './ui/theme-switcher.js';
 import * as uiPhoto from './ui/photo.js';
 import * as uiTimelapse from './ui/timelapse.js';
 import * as uiGroupChat from './ui/group-chat.js';
@@ -220,6 +221,7 @@ const MODULES = [
   uiWhiteboard,
   uiLookSwitch,
   uiSettings,
+  uiThemeSwitcher,
   uiPhoto,
   uiTimelapse,
   uiGroupChat,
@@ -252,7 +254,7 @@ const MODULES = [
 // register all world theme packs for both 2D lite and 3D modes
 state.themes = Object.fromEntries(THEME_REGISTRY.list().map((theme) => [theme.id, theme]));
 const LIST = new Set([coreEnv, uiEventText, uiIcons, peopleWorkers, uiLite, uiActivity, uiSessionDrawer, uiMacDrawer, uiVault, uiTopbar, uiKanban,
-  interactPlaceCards, uiSettings, uiGroupChat, uiGroupChatView, uiStuck, uiMacApprove, uiModels, uiCacheWords, netLive, lifeYourTurn, audioSfx, audioAmbient, uiPermissions,
+  interactPlaceCards, uiSettings, uiThemeSwitcher, uiGroupChat, uiGroupChatView, uiStuck, uiMacApprove, uiModels, uiCacheWords, netLive, lifeYourTurn, audioSfx, audioAmbient, uiPermissions,
   uiPhone, uiNotify, demoDemo, replayReplay, replayTimeline, uiTicks]);
 const done = new Set();
 let started = false;

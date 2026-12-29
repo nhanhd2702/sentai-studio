@@ -13,8 +13,10 @@ import { renderAi } from './ai-accounts.js';
 import { stickyNotes } from './whiteboard.js';
 import { setLook } from './look-switch.js';
 import { sfx } from '../audio/sfx.js';
+import { ambient } from '../audio/ambient.js';
 import { reportPresence } from './permissions.js';
-import { setScene } from '../world/backdrops/index.js';
+import { setTheme } from '../world/backdrops/index.js';
+import { syncAmbientUi, toggleThemePop } from './theme-switcher.js';
 import { TOKEN } from '../net/live.js';
 import { onQualityChange, quality, setQuality } from '../scene/quality.js';
 import { drawPortraits } from './portraits.js';
@@ -53,10 +55,10 @@ function showTab(k, focus = false) {
   try { localStorage.setItem('office-settings-tab', k); } catch { /* storage blocked */ }
   if (k === 'people') requestAnimationFrame(drawPortraits);   // drawn once, the first time
 }
-export function togglePop(open = popLook.hidden) { popLook.hidden = !open; btnLook.setAttribute('aria-expanded', String(open)); if (open) { togglePlan(false); showTab(tabNow); } }
+export function togglePop(open = popLook.hidden) { popLook.hidden = !open; btnLook.setAttribute('aria-expanded', String(open)); if (open) { togglePlan(false); toggleThemePop(false); showTab(tabNow); } }
 let popPlan;
 let btnPlan;
-export function togglePlan(open = popPlan.hidden) { popPlan.hidden = !open; btnPlan.setAttribute('aria-expanded', String(open)); if (open) { togglePop(false); renderLimits(); renderAi(); } }
+export function togglePlan(open = popPlan.hidden) { popPlan.hidden = !open; btnPlan.setAttribute('aria-expanded', String(open)); if (open) { togglePop(false); toggleThemePop(false); renderLimits(); renderAi(); } }
 function setStreamer(v) {
   state.streamer = v; document.body.classList.toggle('is-stream', v); state.boardDirty = true; for (const n of stickyNotes) if (n) n.key = '';
   try { localStorage.setItem('office-stream', v ? 'on' : 'off'); } catch { /* storage blocked */ }
@@ -65,6 +67,7 @@ function setStreamer(v) {
 }
 function setToggle(k, v) {
   if (k === 'sound') sfx.set(v);
+  if (k === 'ambient') { ambient?.unlock?.(); ambient?.setEnabled?.(v); }
   if (k === 'autocam') { state.camAuto = v; try { localStorage.setItem('office-autocam', v ? 'on' : 'off'); } catch { /* storage blocked */ } }
   if (k === 'perm') { state.permOn = v; try { localStorage.setItem('office-perm', v ? 'on' : 'off'); } catch { /* storage blocked */ } reportPresence(); }
   if (k === 'stream') setStreamer(v);
@@ -79,9 +82,10 @@ function setToggle(k, v) {
 }
 export function syncToggles() {
   let seasonOn = true, coachOn = true, drillOn = true; try { seasonOn = localStorage.getItem('office-season') !== 'off'; coachOn = localStorage.getItem('office-coach') !== 'off'; drillOn = localStorage.getItem('office-drill') !== 'off'; } catch { /* storage blocked */ }
-  const val = { sound: sfx.on, autocam: state.camAuto, perm: state.permOn, stream: state.streamer, zones: state.zonesOn, season: seasonOn, coach: coachOn, drill: drillOn };
+  const val = { sound: sfx.on, ambient: ambient ? ambient.on : true, autocam: state.camAuto, perm: state.permOn, stream: state.streamer, zones: state.zonesOn, season: seasonOn, coach: coachOn, drill: drillOn };
   labels.domElement.classList.toggle('show-zones', state.zonesOn);
   for (const b of document.querySelectorAll('[data-tgl]')) b.setAttribute('aria-checked', String(!!val[b.dataset.tgl]));
+  syncAmbientUi();
 }
 export function setTimeMode(m) { if (m === 'auto') { state.nightManual = false; setNight(isNightHour()); } else { state.nightManual = true; setNight(m === 'night'); } }
 export function syncTimeBtns() { const m = state.nightManual ? (night ? 'night' : 'day') : 'auto'; for (const b of document.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === m)); }
@@ -108,7 +112,7 @@ export function setup() {
   popLook.addEventListener('click', (e) => {
     const tb = e.target.closest('[data-st-tab]'); if (tb) { showTab(tb.dataset.stTab); return; }
     if (e.target.closest('#st-close')) { togglePop(false); btnLook.focus(); return; }
-    const sc = e.target.closest('[data-scene]'); if (sc) { needWorld(); setScene(sc.dataset.scene); return; }   // (the 2D list opened first: these change the 3D world)
+    const sc = e.target.closest('[data-scene]'); if (sc) { ambient?.unlock?.(); needWorld(); setTheme(sc.dataset.scene, { apply: true, persist: true }); return; }   // (the 2D list opened first: these change the 3D world)
     const lk = e.target.closest('[data-look]'); if (lk) { setLook(lk.dataset.look); return; }
     const ly = e.target.closest('[data-layout]'); if (ly) { setLayout(ly.dataset.layout); return; }
     const lg = e.target.closest('[data-lang]'); if (lg) { setLang(lg.dataset.lang); return; }

@@ -9,6 +9,7 @@ import { closeSession, drM, drS, openSession } from './session-drawer.js';
 import { closeMac } from './mac-drawer.js';
 import { closePlace, plcState } from '../interact/place-cards.js';
 import { popLook, togglePlan, togglePop } from './settings.js';
+import { toggleThemePop } from './theme-switcher.js';
 import { exitFp, fp } from '../interact/first-person.js';
 import { closeTimeline } from '../replay/timeline.js';
 import { t as tr } from '../../i18n/index.js';
@@ -254,7 +255,7 @@ export function setup() {
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Escape') return;
-    if (!$('tl').hidden) closeTimeline(); else if (plcState.id) closePlace(); else if (!popLook.hidden) togglePop(false); else if (!$('pop-plan').hidden) togglePlan(false); else if (!$('phone-modal').hidden) $('phone-modal').hidden = true; else if (!drS.hidden) closeSession(); else if (!drM.hidden) closeMac(); else if (fp.on) exitFp();
+    if (!$('tl').hidden) closeTimeline(); else if (plcState.id) closePlace(); else if (!popLook.hidden) togglePop(false); else if (!$('pop-plan').hidden) togglePlan(false); else if ($('pop-theme') && !$('pop-theme').hidden) { toggleThemePop(false); $('btn-theme')?.focus(); } else if (!$('phone-modal').hidden) $('phone-modal').hidden = true; else if (!drS.hidden) closeSession(); else if (!drM.hidden) closeMac(); else if (fp.on) exitFp();
   });
   $('feed-toggle').addEventListener('click', () => { if (!small.matches) return; const open = $('feed').classList.toggle('feed--open'); $('feed-toggle').setAttribute('aria-expanded', String(open)); });
 }
