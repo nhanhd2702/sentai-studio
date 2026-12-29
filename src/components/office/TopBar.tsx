@@ -15,6 +15,10 @@ export default async function TopBar() {
         <span className="demo-chip" id="theme-pill" title={isVi ? 'Chủ đề không gian 3D' : '3D world theme'}>Sentai HQ</span>
         <span className="demo-chip" id="demo-chip" hidden>DEMO<span className="demo-more"> · {t('ui.topBar.sampleData')}</span></span>
         <span className="demo-chip replay-chip" id="replay-chip" hidden></span>
+        <span className="demo-chip megazord-pill" id="megazord-pill" hidden aria-live="polite">
+          <i className="mz-dot" aria-hidden="true"></i>
+          <span id="megazord-text">{t('ui.topBar.megazordLabel')}</span>
+        </span>
       </div>
       <div className="tb-view" role="group" aria-label={t('ui.topBar.view')}>
         <button type="button" data-view="3d" aria-pressed="true" title={t('ui.topBar.view3d')}>3D</button>

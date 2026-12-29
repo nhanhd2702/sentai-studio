@@ -14,6 +14,7 @@ import { TOKEN, freeDesk, removeSession, setConn, upsertSession } from '../net/l
 import { onEvent } from '../life/incidents.js';
 import { onPerm, perms, renderPerms, reportPresence } from '../ui/permissions.js';
 import { renderPhone } from '../ui/topbar.js';
+import { setMegazord, setTasks } from '../ui/kanban.js';
 import { setTenure } from '../people/farewell.js';
 import { logLine } from './demo-log.js';
 import { t as tr } from '../../i18n/index.js';
@@ -183,6 +184,74 @@ export function startDemo() {
     { role: 'agent', ts: t0 + 170e3, text: demoReply(2) },
   ]);
   state.connectedOnce = true; setConn(true); queueUi();
+  const demoNow = Date.now();
+  setTasks([
+    {
+      id: 'demo-t-1',
+      title: 'Fix pagination edge case in shop-api',
+      prompt: 'Audit and fix pagination edge case in shop-api cart route.',
+      workspace: '~/projects/shop-api',
+      squad: { id: 'dev', label: 'DEV' },
+      ranger: 'pink',
+      source: 'chat',
+      status: 'queued',
+      createdAt: demoNow - 180e3,
+      updatedAt: demoNow - 180e3,
+      dispatchTier: 'handoff',
+      handoffPrompt: 'Workspace: ~/projects/shop-api\nSquad: DEV\nRanger: Pink Ranger (QA)\n\nAudit and fix pagination edge case in shop-api cart route.',
+      sid: null,
+      dispatchError: null,
+    },
+    {
+      id: 'demo-t-2',
+      title: 'Build HeroArt component layout',
+      prompt: 'Implement responsive HeroArt component for landing-page.',
+      workspace: '~/projects/landing-page',
+      squad: { id: 'dev', label: 'DEV' },
+      ranger: 'blue',
+      source: 'web',
+      status: 'active',
+      createdAt: demoNow - 600e3,
+      updatedAt: demoNow - 90e3,
+      dispatchTier: 'local_api',
+      handoffPrompt: '',
+      sid: 'demo-1',
+      dispatchError: null,
+    },
+    {
+      id: 'demo-t-3',
+      title: 'Review terraform staging plan',
+      prompt: 'Review terraform staging diff before deploy.',
+      workspace: '~/projects/infra',
+      squad: { id: 'support', label: 'SUPPORT' },
+      ranger: 'red',
+      source: 'web',
+      status: 'attention',
+      createdAt: demoNow - 900e3,
+      updatedAt: demoNow - 30e3,
+      dispatchTier: 'cli',
+      handoffPrompt: '',
+      sid: 'demo-5',
+      dispatchError: 'Approval required before apply',
+    },
+    {
+      id: 'demo-t-4',
+      title: 'Update install guide docs',
+      prompt: 'Document local Windows PowerShell startup steps.',
+      workspace: '~/projects/docs-site',
+      squad: { id: 'content', label: 'CONTENT' },
+      ranger: 'yellow',
+      source: 'web',
+      status: 'done',
+      createdAt: demoNow - 3600e3,
+      updatedAt: demoNow - 1200e3,
+      dispatchTier: 'local_api',
+      handoffPrompt: '',
+      sid: 'demo-4',
+      dispatchError: null,
+    },
+  ]);
+  setMegazord({ active: true, projects: [{ project: 'shop-api', count: 3, rangers: ['red', 'blue', 'pink'] }] });
   // one scripted incident so the red alarm can be seen: three failing commands in a row
   demoLater(() => { const list = [...sessions.values()]; [0, 1, 2].forEach((k) => setTimeout(() => demoEmit(list[k % list.length], 'fail', tr('demo.incident')), k * 900)); }, 45000);
 }
@@ -216,6 +285,8 @@ export function applyMsg(d, quiet = false) {
       };
     });
     state.stats = d.stats || {}; renderFeed();
+    if ('tasks' in d) setTasks(d.tasks);
+    if ('megazord' in d) setMegazord(d.megazord);
     if ('local' in d) {   // only the live snapshot carries these
       perms.clear(); for (const p of d.perms || []) perms.set(p.id, p); renderPerms(); reportPresence();
       if (!quiet) chatLoad();   // (the group chat as it is now: after a reconnect, what was missed)
@@ -244,6 +315,8 @@ export function applyMsg(d, quiet = false) {
   else if (d.k === 'perm') onPerm(d.p);
   else if (d.k === 'permDone') { perms.delete(d.id); renderPerms(); }
   else if (d.k === 'todos') { state.todos = d.todos || []; onTodos(); }
+  else if (d.k === 'tasks') setTasks(d.tasks);
+  else if (d.k === 'megazord') setMegazord(d.megazord);
   else if (d.k === 'phone') { state.phoneApprove = !!d.approve; state.phoneTasks = !!d.tasks; for (const c of [...$('perm-stack').children]) c.remove(); renderPerms(); reportPresence(); if (!$('phone-modal').hidden) renderPhone(); }
   else if (d.k === 'acctlogin') acctLogin(d);
   else if (d.k === 'acctswitch') acctSwitched(d);

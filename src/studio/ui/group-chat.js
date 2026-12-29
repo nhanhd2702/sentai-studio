@@ -6,6 +6,7 @@ import { sfx } from '../audio/sfx.js';
 import { DEMO } from '../demo/demo.js';
 import { TOKEN } from '../net/live.js';
 import { REACTIONS } from '../../shared/chat-engine.js';
+import { createTask } from './kanban.js';
 import { t as tr } from '../../i18n/index.js';
 
 export { REACTIONS };
@@ -78,6 +79,30 @@ export async function chatLoad() {
 export async function chatSend(text) {
   const trimmed = String(text || '').trim().slice(0, 2000);
   if (!trimmed) return;
+  const cmdMatch = /^(?:\/task|@alpha)(?:\s+|$)([\s\S]*)$/i.exec(trimmed);
+  if (cmdMatch) {
+    const prompt = cmdMatch[1].trim();
+    applyAdd({ id: `cmd-${Date.now()}-${chat.msgs.length}`, sender: 'You', role: 'user', text: trimmed, at: Date.now() });
+    if (!prompt) {
+      chatSay('Alpha', tr('ui.activityPanel.kanban.chatUsage'));
+      return;
+    }
+    const r = await createTask({ prompt, source: 'chat' });
+    if (r?.ok && r.task) {
+      const tk = r.task;
+      const tierKey = tk.dispatchTier === 'local_api' || tk.dispatchTier === 'cli' ? tk.dispatchTier : 'handoff';
+      const statusKey = ['queued', 'active', 'attention', 'done'].includes(tk.status) ? tk.status : 'queued';
+      chatSay('Alpha', tr('ui.activityPanel.kanban.chatConfirm', {
+        id: tk.id,
+        ranger: String(tk.ranger || 'blue').toUpperCase(),
+        tier: tr(`ui.activityPanel.kanban.tiers.${tierKey}`),
+        status: tr(`ui.activityPanel.kanban.cols.${statusKey}`),
+      }));
+    } else {
+      chatSay('Alpha', tr('ui.activityPanel.kanban.chatError', { err: r?.error || 'unknown_error' }));
+    }
+    return;
+  }
   if (DEMO) {
     applyAdd({ id: `demo-${Date.now()}`, sender: 'You', role: 'user', text: trimmed, at: Date.now() });
     return;

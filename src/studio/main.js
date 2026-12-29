@@ -92,6 +92,7 @@ import * as uiCameraBar from './ui/camera-bar.js';
 import * as uiMacDrawer from './ui/mac-drawer.js';
 import * as uiVault from './ui/vault.js';
 import * as uiTopbar from './ui/topbar.js';
+import * as uiKanban from './ui/kanban.js';
 import * as interactProps from './interact/props.js';
 import * as interactPlaceChips from './interact/place-chips.js';
 import * as interactPlaceCards from './interact/place-cards.js';
@@ -211,6 +212,7 @@ const MODULES = [
   uiMacDrawer,
   uiVault,
   uiTopbar,
+  uiKanban,
   interactProps,
   interactPlaceChips,
   interactPlaceCards,
@@ -247,7 +249,7 @@ const MODULES = [
 // what the 2D list needs (its rows, the top bar and drawers, the group chat, the live connection or the demo)
 // register default Sentai HQ Office theme
 state.themes = { office: OFFICE_THEME };
-const LIST = new Set([coreEnv, uiEventText, uiIcons, peopleWorkers, uiLite, uiActivity, uiSessionDrawer, uiMacDrawer, uiVault, uiTopbar,
+const LIST = new Set([coreEnv, uiEventText, uiIcons, peopleWorkers, uiLite, uiActivity, uiSessionDrawer, uiMacDrawer, uiVault, uiTopbar, uiKanban,
   interactPlaceCards, uiSettings, uiGroupChat, uiGroupChatView, uiStuck, uiMacApprove, uiModels, uiCacheWords, netLive, lifeYourTurn, audioSfx, uiPermissions,
   uiPhone, uiNotify, demoDemo, replayReplay, replayTimeline, uiTicks]);
 const done = new Set();
