@@ -7,6 +7,8 @@ import path from 'node:path';
 import { createPrefs } from '../../server/config/prefs.mjs';
 import { loadSquadConfig } from '../../server/squads/classifier.mjs';
 import { createLoopGuard } from '../../server/safety/loops.mjs';
+import { createTaskStore } from '../../server/secretary/tasks.mjs';
+import { computeMegazord } from '../../server/secretary/megazord.mjs';
 import {
   PIN_RE,
   isWeakPin,
@@ -139,6 +141,13 @@ describe('http auth & PIN guard', () => {
     assert.equal(isTunnelAllowedPost('/api/undo'), true);
     assert.equal(isTunnelAllowedPost('/api/loop/reset'), true);
     assert.equal(isTunnelAllowedPost('/api/chat'), true);
+    assert.equal(isTunnelAllowedPost('/api/tasks'), true);
+    assert.equal(isTunnelAllowedPost('/api/tasks/'), true);
+    assert.equal(isTunnelAllowedPost('/api/tasks/t-123/dispatch'), true);
+    assert.equal(isTunnelAllowedPost('/api/tasks/t-123/dispatch/'), true);
+    assert.equal(isTunnelAllowedPost('/api/tasks/a/b/dispatch'), false);
+    assert.equal(isTunnelAllowedPost('/api/lan'), false);
+    assert.equal(isTunnelAllowedPost('/api/lan/'), false);
     assert.equal(isTunnelAllowedPost('/api/prefs'), false);
     assert.equal(isTunnelAllowedPost('/api/system/kill'), false);
     assert.equal(isTunnelAllowedPost('/api/system'), false);
@@ -526,5 +535,301 @@ describe('Sentai HTTP/SSE server integration', () => {
       isAllowedHost({ socket: { remoteAddress: '203.0.113.10' }, viaTunnel: true, headers: { host: 'demo.trycloudflare.com' } }, '127.0.0.1'),
       true
     );
+  });
+
+  test('computeMegazord activates only when >= threshold active sessions share a project', () => {
+    assert.deepEqual(computeMegazord([]), { active: false, projects: [] });
+    assert.deepEqual(
+      computeMegazord([
+        { sid: 's1', project: 'alpha', status: 'running', ranger: 'red' },
+        { sid: 's2', project: 'alpha', status: 'work', ranger: 'blue' },
+      ]),
+      { active: false, projects: [] }
+    );
+    assert.deepEqual(
+      computeMegazord([
+        { sid: 's1', project: 'alpha', status: 'running', ranger: 'red' },
+        { sid: 's2', project: 'alpha', status: 'running', ranger: 'blue' },
+        { sid: 's3', project: 'alpha', status: 'idle', ranger: 'green' },
+      ]),
+      { active: false, projects: [] }
+    );
+
+    const mapSessions = new Map([
+      ['s1', { sid: 's1', project: 'alpha', status: 'running', ranger: 'red' }],
+      ['s2', { sid: 's2', cwd: 'D:\\repos\\alpha\\', status: 'work', ranger: 'red' }],
+      ['s3', { sid: 's3', project: 'alpha', status: 'running', ranger: 'green' }],
+      ['s4', { sid: 's4', project: 'alpha', status: 'running', ranger: 'pink', evicted: true }],
+      ['s5', { sid: 's5', project: 'beta', status: 'running', ranger: 'blue' }],
+      ['s6', { sid: 's6', project: 'beta', status: 'work', ranger: 'yellow' }],
+      ['s7', { sid: 's7', project: 'beta', status: 'running', ranger: 'green' }],
+      ['s8', { sid: 's8', project: 'beta', status: 'running', ranger: 'pink' }],
+    ]);
+
+    const res = computeMegazord(mapSessions);
+    assert.equal(res.active, true);
+    assert.deepEqual(res.projects, [
+      { project: 'beta', count: 4, rangers: ['blue', 'yellow', 'green', 'pink'] },
+      { project: 'alpha', count: 3, rangers: ['red', 'green'] },
+    ]);
+
+    const customThreshold = computeMegazord([
+      { sid: 's1', cwd: 'D:\\repos\\solo', status: 'running', ranger: 'blue' },
+      { sid: 's2', cwd: 'D:\\repos\\solo', status: 'work', ranger: 'yellow' },
+    ], 2);
+    assert.deepEqual(customThreshold, {
+      active: true,
+      projects: [{ project: 'solo', count: 2, rangers: ['blue', 'yellow'] }],
+    });
+  });
+
+  test('tasks CRUD, dispatch, Megazord broadcasts, LAN endpoint, and remote PIN security', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentai-tasks-http-'));
+    const pinGuard = createPinGuard({ dataDir: dir, maxAttempts: 5, lockoutMs: 60_000 });
+    const squadConfig = loadSquadConfig(dir);
+    const taskStore = createTaskStore({ dataDir: dir, squadConfig });
+
+    const dispatchCalls = [];
+    const dispatcher = {
+      dispatch: async (task) => {
+        dispatchCalls.push(task.id);
+        if (dispatchCalls.length === 1) {
+          return {
+            ok: true,
+            tier: 'local_api',
+            status: 'active',
+            conversationId: 'conv-1',
+            handoffPrompt: 'Workspace: D:\\AI\\Repos_Tools\\sentai-studio',
+          };
+        }
+        return {
+          ok: true,
+          tier: 'handoff',
+          status: 'queued',
+          handoffPrompt: 'retry handoff',
+        };
+      },
+    };
+
+    const srv = createSentaiServer({
+      dataDir: dir,
+      port: 0,
+      host: '127.0.0.1',
+      squadConfig,
+      pinGuard,
+      taskStore,
+      dispatcher,
+      keepAliveMs: 30_000,
+    });
+
+    try {
+      const { port } = await srv.listen(0, '127.0.0.1');
+
+      // Initial snapshot & GET /api/tasks include tasks and megazord
+      const initialTasks = await httpReq({ port, path: '/api/tasks' });
+      assert.equal(initialTasks.status, 200);
+      assert.deepEqual(initialTasks.json, { ok: true, tasks: [] });
+
+      const initLive = await httpReq({ port, path: '/api/live?since=-1' });
+      assert.equal(initLive.status, 200);
+      const initSeq = initLive.json.seq;
+      assert.deepEqual(initLive.json.msgs[0].tasks, []);
+      assert.deepEqual(initLive.json.msgs[0].megazord, { active: false, projects: [] });
+
+      // Empty prompt rejected with 400
+      const emptyPrompt = await httpReq({ port, method: 'POST', path: '/api/tasks', body: { prompt: '   ' } });
+      assert.equal(emptyPrompt.status, 400);
+
+      // POST /api/tasks creates & dispatches task and broadcasts `tasks`
+      const created = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/tasks',
+        body: {
+          title: 'Ship Phase 2',
+          prompt: 'Build Alpha task routes',
+          workspace: 'D:\\AI\\Repos_Tools\\sentai-studio',
+          ranger: 'blue',
+          source: 'web',
+        },
+      });
+      assert.equal(created.status, 201);
+      assert.equal(created.json.ok, true);
+      const taskId = created.json.task.id;
+      assert.equal(created.json.task.dispatchTier, 'local_api');
+      assert.equal(created.json.task.status, 'active');
+      assert.equal(created.json.task.sid, 'conv-1');
+      assert.deepEqual(dispatchCalls, [taskId]);
+
+      const afterCreateLive = await httpReq({ port, path: `/api/live?since=${initSeq}` });
+      assert.equal(afterCreateLive.status, 200);
+      assert.ok(afterCreateLive.json.msgs.some((m) => m.k === 'tasks' && m.tasks.length === 1 && m.tasks[0].id === taskId));
+
+      // PATCH /api/tasks/:id validates status, updates task, broadcasts `tasks`
+      const badStatus = await httpReq({
+        port,
+        method: 'PATCH',
+        path: `/api/tasks/${encodeURIComponent(taskId)}`,
+        body: { status: 'bogus' },
+      });
+      assert.equal(badStatus.status, 400);
+
+      const patched = await httpReq({
+        port,
+        method: 'PATCH',
+        path: `/api/tasks/${encodeURIComponent(taskId)}`,
+        body: { status: 'attention', title: 'Ship Phase 2 Urgent', ranger: 'red' },
+      });
+      assert.equal(patched.status, 200);
+      assert.equal(patched.json.task.status, 'attention');
+      assert.equal(patched.json.task.title, 'Ship Phase 2 Urgent');
+      assert.equal(patched.json.task.ranger, 'red');
+
+      const missingPatch = await httpReq({ port, method: 'PATCH', path: '/api/tasks/missing-id', body: { status: 'done' } });
+      assert.equal(missingPatch.status, 404);
+
+      // POST /api/tasks/:id/dispatch re-dispatches and broadcasts `tasks`
+      const redispatch = await httpReq({
+        port,
+        method: 'POST',
+        path: `/api/tasks/${encodeURIComponent(taskId)}/dispatch`,
+      });
+      assert.equal(redispatch.status, 200);
+      assert.equal(redispatch.json.task.dispatchTier, 'handoff');
+      assert.equal(redispatch.json.task.status, 'queued');
+      assert.equal(dispatchCalls.length, 2);
+
+      // syncFromSession via handleBrainEvent updates bound task and broadcasts `tasks`
+      const beforeSyncSeq = (await httpReq({ port, path: `/api/live?since=${initSeq}` })).json.seq;
+      await srv.handleBrainEvent({
+        event: 'prompt',
+        sid: 'conv-1',
+        cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+        prompt: 'Continue Alpha task',
+      });
+      await srv.handleBrainEvent({
+        event: 'stop',
+        sid: 'conv-1',
+        cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+      });
+      const afterSyncLive = await httpReq({ port, path: `/api/live?since=${beforeSyncSeq}` });
+      assert.ok(afterSyncLive.json.msgs.some((m) => m.k === 'tasks' && m.tasks[0]?.status === 'done'));
+
+      // Megazord broadcasts on transition to >= 3 running sessions and back below 3
+      const beforeMegaSeq = afterSyncLive.json.seq;
+      srv.publishSession({ sid: 'm1', cwd: 'D:\\AI\\Repos_Tools\\sentai-studio', status: 'running', ranger: 'red' });
+      srv.publishSession({ sid: 'm2', cwd: 'D:\\AI\\Repos_Tools\\sentai-studio', status: 'running', ranger: 'blue' });
+      let megaLive = await httpReq({ port, path: `/api/live?since=${beforeMegaSeq}` });
+      assert.equal(megaLive.json.msgs.some((m) => m.k === 'megazord'), false);
+
+      srv.publishSession({ sid: 'm3', cwd: 'D:\\AI\\Repos_Tools\\sentai-studio', status: 'work', ranger: 'green' });
+      megaLive = await httpReq({ port, path: `/api/live?since=${beforeMegaSeq}` });
+      const megaOn = megaLive.json.msgs.find((m) => m.k === 'megazord');
+      assert.ok(megaOn);
+      assert.equal(megaOn.megazord.active, true);
+      assert.equal(megaOn.megazord.projects[0].project, 'sentai-studio');
+      assert.equal(megaOn.megazord.projects[0].count, 3);
+
+      const beforeMegaOffSeq = megaLive.json.seq;
+      srv.publishSession({ sid: 'm3', evicted: true });
+      const megaOffLive = await httpReq({ port, path: `/api/live?since=${beforeMegaOffSeq}` });
+      const megaOff = megaOffLive.json.msgs.find((m) => m.k === 'megazord');
+      assert.ok(megaOff);
+      assert.equal(megaOff.megazord.active, false);
+      assert.deepEqual(megaOff.megazord.projects, []);
+
+      // Loopback GET/POST /api/lan returns 200 with LAN shape
+      for (const method of ['GET', 'POST']) {
+        const lanRes = await httpReq({ port, method, path: '/api/lan' });
+        assert.equal(lanRes.status, 200);
+        assert.equal(lanRes.json.ok, true);
+        assert.equal(lanRes.json.port, port);
+        assert.equal(lanRes.json.host, '127.0.0.1');
+        assert.equal(lanRes.json.hasPin, false);
+        assert.ok(Array.isArray(lanRes.json.urls));
+      }
+
+      // Security: remote pre-PIN fails with 403
+      const remoteHdr = { 'x-forwarded-for': '203.0.113.40' };
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/tasks', headers: remoteHdr, body: { prompt: 'x' } })).status, 403);
+      assert.equal((await httpReq({ port, method: 'PATCH', path: `/api/tasks/${taskId}`, headers: remoteHdr, body: { status: 'done' } })).status, 403);
+      assert.equal((await httpReq({ port, method: 'POST', path: `/api/tasks/${taskId}/dispatch`, headers: remoteHdr })).status, 403);
+      assert.equal((await httpReq({ port, method: 'DELETE', path: `/api/tasks/${taskId}`, headers: remoteHdr })).status, 403);
+      assert.equal((await httpReq({ port, method: 'GET', path: '/api/lan', headers: remoteHdr })).status, 403);
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/lan', headers: remoteHdr })).status, 403);
+
+      // Configure strong PIN on loopback
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/pin', body: { pin: '839201' } })).status, 200);
+
+      // Security: remote without cookie fails with 401 on tasks, 401/403 on lan
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/tasks', headers: remoteHdr, body: { prompt: 'x' } })).status, 401);
+      assert.equal((await httpReq({ port, method: 'PATCH', path: `/api/tasks/${taskId}`, headers: remoteHdr, body: { status: 'done' } })).status, 401);
+      assert.equal((await httpReq({ port, method: 'POST', path: `/api/tasks/${taskId}/dispatch`, headers: remoteHdr })).status, 401);
+      assert.equal((await httpReq({ port, method: 'DELETE', path: `/api/tasks/${taskId}`, headers: remoteHdr })).status, 401);
+      assert.equal((await httpReq({ port, method: 'GET', path: '/api/lan', headers: remoteHdr })).status, 401);
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/lan', headers: remoteHdr })).status, 403);
+
+      // Authenticate remote via PIN cookie
+      const login = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/pin/verify',
+        headers: remoteHdr,
+        body: { pin: '839201' },
+      });
+      assert.equal(login.status, 200);
+      const cookiePair = String(login.headers['set-cookie']?.[0] || '').split(';')[0];
+      const authHdr = { ...remoteHdr, cookie: cookiePair };
+
+      // Authenticated remote task CRUD succeeds; /api/lan stays 403 loopback-only
+      const remoteCreate = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/tasks',
+        headers: authHdr,
+        body: { prompt: 'Remote task from phone', ranger: 'pink' },
+      });
+      assert.equal(remoteCreate.status, 201);
+      const remoteTaskId = remoteCreate.json.task.id;
+
+      const remotePatch = await httpReq({
+        port,
+        method: 'PATCH',
+        path: `/api/tasks/${encodeURIComponent(remoteTaskId)}`,
+        headers: authHdr,
+        body: { status: 'done' },
+      });
+      assert.equal(remotePatch.status, 200);
+
+      const remoteDispatch = await httpReq({
+        port,
+        method: 'POST',
+        path: `/api/tasks/${encodeURIComponent(remoteTaskId)}/dispatch`,
+        headers: authHdr,
+      });
+      assert.equal(remoteDispatch.status, 200);
+
+      const remoteDelete = await httpReq({
+        port,
+        method: 'DELETE',
+        path: `/api/tasks/${encodeURIComponent(remoteTaskId)}`,
+        headers: authHdr,
+      });
+      assert.equal(remoteDelete.status, 200);
+      assert.equal(remoteDelete.json.id, remoteTaskId);
+
+      assert.equal((await httpReq({ port, method: 'GET', path: '/api/lan', headers: authHdr })).status, 403);
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/lan', headers: authHdr })).status, 403);
+
+      // Loopback DELETE /api/tasks/:id + 404 on repeat
+      const delRes = await httpReq({ port, method: 'DELETE', path: `/api/tasks/${encodeURIComponent(taskId)}` });
+      assert.equal(delRes.status, 200);
+      assert.deepEqual(delRes.json, { ok: true, id: taskId });
+      const delAgain = await httpReq({ port, method: 'DELETE', path: `/api/tasks/${encodeURIComponent(taskId)}` });
+      assert.equal(delAgain.status, 404);
+    } finally {
+      await srv.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

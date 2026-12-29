@@ -12,6 +12,8 @@ import { createVault } from './vault/archive.mjs';
 import { createTelemetry } from './system/telemetry.mjs';
 import { createPinGuard } from './http/auth.mjs';
 import { createSentaiServer } from './http/server.mjs';
+import { createTaskStore } from './secretary/tasks.mjs';
+import { createDispatcher } from './secretary/dispatcher.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
@@ -27,6 +29,8 @@ const undo = createUndo({ dir: path.join(dataDir, 'undo') });
 const loopGuard = createLoopGuard();
 const telemetry = createTelemetry();
 const pinGuard = createPinGuard({ dataDir });
+const taskStore = createTaskStore({ dataDir, squadConfig });
+const dispatcher = createDispatcher({ dataDir });
 
 let sentai = null;
 const brainWatcher = createBrainWatcher({
@@ -77,6 +81,8 @@ sentai = createSentaiServer({
   telemetry,
   pinGuard,
   prefs,
+  taskStore,
+  dispatcher,
   nextHandler,
 });
 

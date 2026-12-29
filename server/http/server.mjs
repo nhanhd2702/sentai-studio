@@ -7,6 +7,8 @@ import { classifySquad, classifyTool } from '../squads/classifier.mjs';
 import { EDIT_TOOLS } from '../safety/undo.mjs';
 import { dangerKey } from '../safety/danger.mjs';
 import { isLoopback, isTunnelAllowedPost } from './auth.mjs';
+import { computeMegazord, projectName } from '../secretary/megazord.mjs';
+import { defaultLanInfo, handleTaskAndLanRoutes } from './tasks-routes.mjs';
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const RING_LIMIT = 200;
@@ -102,8 +104,6 @@ export function clientIp(req) {
 const makeCookieHeader = (req, token) =>
   `sentai_auth=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${COOKIE_TTL_SEC}${req.headers?.['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
 
-const projectName = (cwd) => (cwd && typeof cwd === 'string' ? path.basename(cwd.replace(/[\\/]+$/, '')) : '') || 'Workspace';
-
 const normalizeUsage = (raw) => (!raw || typeof raw !== 'object' ? undefined
   : { ...(raw.model ? { model: raw.model } : {}), in: Number(raw.in) || 0, cacheRead: Number(raw.cacheRead) || 0, out: Number(raw.out) || 0 });
 
@@ -138,6 +138,7 @@ export function createSentaiServer({
   dataDir = '', port = 4320, host = '127.0.0.1', squadConfig = [], quotaReader = null,
   undo = null, loopGuard = null, vault = null, telemetry = null, pinGuard = null,
   prefs = null, chatFile = null, nextHandler = null, keepAliveMs = 15_000,
+  taskStore = null, dispatcher = null, lanHostProvider = defaultLanInfo,
 } = {}) {
   const sessions = new Map();
   const feed = [];
@@ -147,6 +148,7 @@ export function createSentaiServer({
   const chat = loadChat(resolvedChatFile);
   let seq = 0;
   let cachedQuota = { ...EMPTY_QUOTA };
+  let lastMegazordJson = JSON.stringify(computeMegazord(sessions.values()));
   const getLang = () => (prefs?.lang?.() === 'en' ? 'en' : 'vi');
 
   function broadcast(msg) {
@@ -164,16 +166,34 @@ export function createSentaiServer({
     broadcast({ k: 'feed', item });
   }
 
+  function emitMegazordIfChanged() {
+    const megazord = computeMegazord(sessions.values());
+    const serialized = JSON.stringify(megazord);
+    if (serialized !== lastMegazordJson) {
+      lastMegazordJson = serialized;
+      broadcast({ k: 'megazord', megazord });
+    }
+  }
+
   const getSessionList = () => Array.from(sessions.values()).sort((a, b) => (b.lastEventAt || 0) - (a.lastEventAt || 0));
   const buildSnap = (req) => {
     const list = getSessionList();
     const stats = { total: list.length, running: list.filter((s) => s.status === 'running').length, stuck: list.filter((s) => Boolean(s.stuck)).length, danger: list.filter((s) => Boolean(s.danger)).length };
-    return { k: 'snap', lang: getLang(), sessions: list, feed: feed.slice(-100), stats, quota: cachedQuota, local: req ? isLoopback(req) : true, todos: [], chat: chat.slice(-100) };
+    return {
+      k: 'snap', lang: getLang(), sessions: list, feed: feed.slice(-100), stats, quota: cachedQuota,
+      local: req ? isLoopback(req) : true, todos: [], chat: chat.slice(-100),
+      tasks: taskStore ? taskStore.list() : [], megazord: computeMegazord(sessions.values()),
+    };
   };
 
   function publishSession(raw) {
     if (!raw?.sid) return null;
-    if (raw.evicted) { sessions.delete(raw.sid); broadcast({ k: 'sess_evict', sid: raw.sid }); return null; }
+    if (raw.evicted) {
+      sessions.delete(raw.sid);
+      broadcast({ k: 'sess_evict', sid: raw.sid });
+      emitMegazordIfChanged();
+      return null;
+    }
     const prev = sessions.get(raw.sid) || {};
     const cwd = raw.cwd ?? prev.cwd ?? '';
     const usage = raw.usage !== undefined ? normalizeUsage(raw.usage) : prev.usage;
@@ -186,6 +206,8 @@ export function createSentaiServer({
     };
     sessions.set(raw.sid, enriched);
     broadcast({ k: 'sess', session: enriched });
+    if (taskStore?.syncFromSession?.(enriched)) broadcast({ k: 'tasks', tasks: taskStore.list() });
+    emitMegazordIfChanged();
     return enriched;
   }
 
@@ -294,7 +316,7 @@ export function createSentaiServer({
     const { pathname } = url;
     const cleanPath = pathname.replace(/\/+$/, '') || '/';
     const method = req.method || 'GET';
-    if (method === 'POST' && !isSameOrigin(req)) return sendJson(res, 403, { error: 'cross_origin_forbidden' });
+    if ((method === 'POST' || method === 'PATCH' || method === 'DELETE') && !isSameOrigin(req)) return sendJson(res, 403, { error: 'cross_origin_forbidden' });
     const local = isLoopback(req);
     const sendHtml = (status, html) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(html); };
     if (!local && method === 'POST' && !isTunnelAllowedPost(pathname)) return sendJson(res, 403, { error: 'forbidden_remote_action' });
@@ -335,6 +357,11 @@ export function createSentaiServer({
     }
     if (method === 'GET' && (pathname === '/api/system' || pathname === '/api/sys')) return sendJson(res, 200, normalizeTelemetry(telemetry ? await telemetry.snapshot() : null, sessions.size));
     if (method === 'GET' && pathname === '/api/chat') return sendJson(res, 200, { messages: chat.slice(-100) });
+    if (await handleTaskAndLanRoutes({
+      method, cleanPath, req, res, local, taskStore, dispatcher, lanHostProvider,
+      getPort: () => { const addr = server.address(); return typeof addr === 'object' && addr?.port ? addr.port : port; },
+      host, hasPin: () => Boolean(pinGuard?.hasPin?.()), broadcast, readJsonBody, sendJson,
+    })) return;
     if (method === 'POST') {
       let body;
       try { body = await readJsonBody(req); } catch (err) { return sendJson(res, err.status || 400, { ok: false, error: err.message }); }

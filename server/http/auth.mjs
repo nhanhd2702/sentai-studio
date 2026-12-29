@@ -71,7 +71,11 @@ export function isLoopback(req) {
  */
 export function isTunnelAllowedPost(pathname) {
   const clean = String(pathname || '').split('?')[0].replace(/\/+$/, '') || '/';
-  return TUNNEL_ALLOWED_POSTS.has(clean);
+  return (
+    TUNNEL_ALLOWED_POSTS.has(clean) ||
+    clean === '/api/tasks' ||
+    /^\/api\/tasks\/[^/]+\/dispatch$/.test(clean)
+  );
 }
 
 function hashPin(pin, salt) {
