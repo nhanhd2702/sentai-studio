@@ -590,9 +590,14 @@ describe('Sentai HTTP/SSE server integration', () => {
     const taskStore = createTaskStore({ dataDir: dir, squadConfig });
 
     const dispatchCalls = [];
+    let throwNextDispatch = false;
     const dispatcher = {
       dispatch: async (task) => {
         dispatchCalls.push(task.id);
+        if (throwNextDispatch) {
+          throwNextDispatch = false;
+          throw new Error('dispatcher exploded');
+        }
         if (dispatchCalls.length === 1) {
           return {
             ok: true,
@@ -761,13 +766,88 @@ describe('Sentai HTTP/SSE server integration', () => {
       // Configure strong PIN on loopback
       assert.equal((await httpReq({ port, method: 'POST', path: '/api/pin', body: { pin: '839201' } })).status, 200);
 
-      // Security: remote without cookie fails with 401 on tasks, 401/403 on lan
+      // Security: remote without cookie fails with 401 on tasks, 403 loopback_only on lan
       assert.equal((await httpReq({ port, method: 'POST', path: '/api/tasks', headers: remoteHdr, body: { prompt: 'x' } })).status, 401);
       assert.equal((await httpReq({ port, method: 'PATCH', path: `/api/tasks/${taskId}`, headers: remoteHdr, body: { status: 'done' } })).status, 401);
       assert.equal((await httpReq({ port, method: 'POST', path: `/api/tasks/${taskId}/dispatch`, headers: remoteHdr })).status, 401);
       assert.equal((await httpReq({ port, method: 'DELETE', path: `/api/tasks/${taskId}`, headers: remoteHdr })).status, 401);
-      assert.equal((await httpReq({ port, method: 'GET', path: '/api/lan', headers: remoteHdr })).status, 401);
+      assert.equal((await httpReq({ port, method: 'GET', path: '/api/lan', headers: remoteHdr })).status, 403);
       assert.equal((await httpReq({ port, method: 'POST', path: '/api/lan', headers: remoteHdr })).status, 403);
+
+      // Cross-origin CSRF rejection (403) on POST/PATCH/DELETE /api/tasks*
+      const evilOrigin = { origin: 'http://evil.example' };
+      assert.equal((await httpReq({ port, method: 'POST', path: '/api/tasks', headers: evilOrigin, body: { prompt: 'csrf' } })).status, 403);
+      assert.equal((await httpReq({ port, method: 'PATCH', path: `/api/tasks/${taskId}`, headers: evilOrigin, body: { status: 'done' } })).status, 403);
+      assert.equal((await httpReq({ port, method: 'DELETE', path: `/api/tasks/${taskId}`, headers: evilOrigin })).status, 403);
+
+      // Malformed task ID returns 400 invalid_task_id on PATCH/DELETE/dispatch routes
+      for (const reqSpec of [
+        { method: 'PATCH', path: '/api/tasks/%E0%A4%A', body: { status: 'done' } },
+        { method: 'DELETE', path: '/api/tasks/%E0%A4%A' },
+        { method: 'POST', path: '/api/tasks/%E0%A4%A/dispatch' },
+      ]) {
+        const badId = await httpReq({ port, ...reqSpec });
+        assert.equal(badId.status, 400);
+        assert.deepEqual(badId.json, { ok: false, error: 'invalid_task_id' });
+      }
+
+      // Throwing dispatcher falls back safely to 201 queued handoff
+      throwNextDispatch = true;
+      const handoffTaskRes = await httpReq({
+        port,
+        method: 'POST',
+        path: '/api/tasks',
+        body: {
+          title: 'Handoff task',
+          prompt: 'Handoff regression check prompt for existing session',
+          workspace: 'D:\\AI\\Repos_Tools\\sentai-studio',
+        },
+      });
+      assert.equal(handoffTaskRes.status, 201);
+      assert.equal(handoffTaskRes.json.task.dispatchTier, 'handoff');
+      assert.equal(handoffTaskRes.json.task.status, 'queued');
+      assert.equal(handoffTaskRes.json.task.dispatchError, 'dispatcher exploded');
+      const handoffTaskId = handoffTaskRes.json.task.id;
+
+      // Existing workspace session with a different title binds via forwarded lastPrompt & tracks lastError lifecycle
+      srv.publishSession({ sid: 'hs-1', cwd: 'D:\\AI\\Repos_Tools\\sentai-studio', title: 'Earlier chat', status: 'idle' });
+      await srv.handleBrainEvent({
+        event: 'prompt',
+        sid: 'hs-1',
+        cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+        prompt: 'Handoff regression check prompt for existing session',
+      });
+      assert.equal(taskStore.get(handoffTaskId).sid, 'hs-1');
+      assert.equal(taskStore.get(handoffTaskId).status, 'active');
+
+      await srv.handleBrainEvent({
+        event: 'tool_error',
+        sid: 'hs-1',
+        cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+        toolName: 'run_command',
+        toolInput: { CommandLine: 'npm test' },
+        error: 'boom error',
+      });
+      assert.equal(taskStore.get(handoffTaskId).status, 'attention');
+      assert.equal(taskStore.get(handoffTaskId).dispatchError, 'boom error');
+
+      await srv.handleBrainEvent({
+        event: 'tool_end',
+        sid: 'hs-1',
+        cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+        toolName: 'run_command',
+        toolInput: { CommandLine: 'npm test' },
+      });
+      assert.equal(taskStore.get(handoffTaskId).status, 'active');
+      assert.equal(taskStore.get(handoffTaskId).dispatchError, null);
+
+      await srv.handleBrainEvent({
+        event: 'stop',
+        sid: 'hs-1',
+        cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+      });
+      assert.equal(taskStore.get(handoffTaskId).status, 'done');
+      assert.equal(taskStore.get(handoffTaskId).dispatchError, null);
 
       // Authenticate remote via PIN cookie
       const login = await httpReq({

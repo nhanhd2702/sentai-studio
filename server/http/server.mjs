@@ -218,7 +218,7 @@ export function createSentaiServer({
     const cwd = ev.cwd || prev.cwd || '';
     if (ev.event === 'prompt') {
       undo?.prompt?.(ev.sid, ev.prompt || '');
-      publishSession({ ...prev, sid: ev.sid, cwd, title: prev.title || String(ev.prompt || '').slice(0, 80), status: 'running', danger: null, lastEventAt: nowMs });
+      publishSession({ ...prev, sid: ev.sid, cwd, title: prev.title || String(ev.prompt || '').slice(0, 80), lastPrompt: ev.prompt || '', lastError: null, status: 'running', danger: null, lastEventAt: nowMs });
       appendFeed({ sid: ev.sid, type: 'prompt', label: String(ev.prompt || '').slice(0, 120) });
     } else if (ev.event === 'tool_start') {
       const tool = classifyTool(ev.toolName, ev.toolInput);
@@ -229,11 +229,12 @@ export function createSentaiServer({
     } else if (ev.event === 'tool_end' || ev.event === 'tool_error') {
       const failed = ev.event === 'tool_error';
       loopGuard?.record?.(ev.sid, ev.toolName, ev.toolInput, failed);
-      publishSession({ ...prev, sid: ev.sid, cwd, lastEventAt: nowMs });
-      if (failed) appendFeed({ sid: ev.sid, type: 'error', label: String(ev.error || 'Tool error').slice(0, 120) });
+      const errText = failed ? String(ev.error || 'Tool error').slice(0, 120) : null;
+      publishSession({ ...prev, sid: ev.sid, cwd, lastError: errText, lastEventAt: nowMs });
+      if (failed) appendFeed({ sid: ev.sid, type: 'error', label: errText });
     } else if (ev.event === 'stop') {
       undo?.stop?.(ev.sid);
-      publishSession({ ...prev, sid: ev.sid, cwd, status: 'idle', danger: null, usage: ev.usage ?? prev.usage, lastEventAt: nowMs });
+      publishSession({ ...prev, sid: ev.sid, cwd, status: 'idle', danger: null, lastError: null, usage: ev.usage ?? prev.usage, lastEventAt: nowMs });
     }
   }
 
@@ -320,6 +321,7 @@ export function createSentaiServer({
     const local = isLoopback(req);
     const sendHtml = (status, html) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(html); };
     if (!local && method === 'POST' && !isTunnelAllowedPost(pathname)) return sendJson(res, 403, { error: 'forbidden_remote_action' });
+    if (!local && cleanPath === '/api/lan') return sendJson(res, 403, { ok: false, error: 'loopback_only' });
     if (!local && !pinGuard?.hasPin?.()) {
       return method === 'GET' && (pathname === '/' || pathname === '/login')
         ? sendHtml(403, PIN_REQUIRED_HTML)
