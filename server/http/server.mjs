@@ -9,6 +9,9 @@ import { dangerKey } from '../safety/danger.mjs';
 import { isLoopback, isTunnelAllowedPost } from './auth.mjs';
 import { computeMegazord, projectName } from '../secretary/megazord.mjs';
 import { defaultLanInfo, handleTaskAndLanRoutes } from './tasks-routes.mjs';
+import { THEME_IDS } from '../../src/studio/themes/contract.js';
+
+const VALID_THEMES = new Set(THEME_IDS);
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const RING_LIMIT = 200;
@@ -150,6 +153,10 @@ export function createSentaiServer({
   let cachedQuota = { ...EMPTY_QUOTA };
   let lastMegazordJson = JSON.stringify(computeMegazord(sessions.values()));
   const getLang = () => (prefs?.lang?.() === 'en' ? 'en' : 'vi');
+  const getTheme = () => {
+    const theme = prefs?.get?.('theme', 'office');
+    return typeof theme === 'string' && VALID_THEMES.has(theme) ? theme : 'office';
+  };
 
   function broadcast(msg) {
     seq += 1;
@@ -180,7 +187,7 @@ export function createSentaiServer({
     const list = getSessionList();
     const stats = { total: list.length, running: list.filter((s) => s.status === 'running').length, stuck: list.filter((s) => Boolean(s.stuck)).length, danger: list.filter((s) => Boolean(s.danger)).length };
     return {
-      k: 'snap', lang: getLang(), sessions: list, feed: feed.slice(-100), stats, quota: cachedQuota,
+      k: 'snap', lang: getLang(), theme: getTheme(), sessions: list, feed: feed.slice(-100), stats, quota: cachedQuota,
       local: req ? isLoopback(req) : true, todos: [], chat: chat.slice(-100),
       tasks: taskStore ? taskStore.list() : [], megazord: computeMegazord(sessions.values()),
     };
@@ -284,13 +291,21 @@ export function createSentaiServer({
     }
     if (pathname === '/api/prefs') {
       if (!local) return sendJson(res, 403, { ok: false, error: 'loopback_only' });
-      const prevLang = getLang();
-      for (const [k, v] of Object.entries(body || {})) {
+      const entries = Object.entries(body || {});
+      for (const [k, v] of entries) {
         if (k === 'lang' && v !== 'vi' && v !== 'en') return sendJson(res, 400, { ok: false, error: 'invalid_lang' });
+        if (k === 'theme' && (typeof v !== 'string' || !VALID_THEMES.has(v))) {
+          return sendJson(res, 400, { ok: false, error: 'invalid_theme' });
+        }
+      }
+      const prevLang = getLang();
+      const prevTheme = getTheme();
+      for (const [k, v] of entries) {
         if (['string', 'number', 'boolean'].includes(typeof v)) prefs?.set(k, v);
       }
       if (getLang() !== prevLang) broadcast({ k: 'lang', lang: getLang() });
-      return sendJson(res, 200, { ok: true, prefs: prefs ? prefs.all() : { lang: getLang() } });
+      if (getTheme() !== prevTheme) broadcast({ k: 'theme', theme: getTheme() });
+      return sendJson(res, 200, { ok: true, prefs: prefs ? prefs.all() : { lang: getLang(), theme: getTheme() } });
     }
     if (pathname === '/api/undo') {
       if (!undo) return sendJson(res, 503, { ok: false, error: 'undo_unavailable' });
