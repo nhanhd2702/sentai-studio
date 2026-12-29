@@ -8,7 +8,7 @@ import { quality } from '../scene/quality.js';
 import { canvasTex } from '../scene/blocks.js';
 import { boxAt, mergeAll, vmat } from '../world/terrace.js';
 import { folk, seen } from '../world/backdrops/street-folk.js';
-import { THEME, THEMES } from '../world/backdrops/index.js';
+import { THEME } from '../world/backdrops/index.js';
 import { DZ, LIFT_X, lift } from '../world/entrance.js';
 import { DOOR_OUT } from './navigation.js';
 import { workers } from './workers.js';
@@ -23,7 +23,7 @@ import { t as tr } from '../../i18n/index.js';
    with a word for them on the way out) and opens it again at 6:30; every half hour of the night he walks the pavement
    with a torch. One street-folk.js figure, the booth and the gate a mesh each, stepped only when in view. */
 const DAY = [390, 1320], GATE = 0.74;   // 6:30–22:00; how far across the door the gate goes at night (a gap left)
-const street = () => (THEMES && THEME === THEMES.city && THEME.live?.street) || null;
+const street = () => (THEME?.live?.street) || null;
 const indoors = () => (lift ? { x: LIFT_X, z: DZ } : { x: DOOR_OUT.x, z: DOOR_OUT.z });
 const minutes = () => { const d = officeNow(); return d.getHours() * 60 + d.getMinutes(); };
 const nightAt = (m) => m >= DAY[1] || m < DAY[0];

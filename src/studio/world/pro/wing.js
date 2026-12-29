@@ -11,6 +11,7 @@ import { makeSofa } from '../furniture/room-pieces.js';
 import { trinket } from '../props/trinkets.js';
 import { DEPTS, WING } from '../layout.js';
 import { floorZone, glassWall, gridTex, lowWall, plateTex, speckTex } from './pieces.js';
+import { registerFloorMat, registerWallMat } from '../theme-refs.js';
 import { t as tr } from '../../../i18n/index.js';
 
 /** DEPT_SIGNS[i](name) redraws room i's door plaque: the project's name, or '' for a free room. */
@@ -81,15 +82,15 @@ function buildWing() {
   const Z0 = WING.z0, Z1 = WING.z1, mid = (Z0 + Z1) / 2, len = Z1 - Z0;
   /* shell: the slab, and the left outer wall carried on from the core's */
   put(scene, rbox(22.6, 0.5, len, '#7A5A3E', 0.05), 3, -0.25, mid + 0.15);
-  put(scene, rbox(0.3, 4.2, len, mat('#EEE8DE', { roughness: 0.9 }), 0.04), -8.15, 2.1, mid + 0.15);
+  put(scene, rbox(0.3, 4.2, len, registerWallMat(mat('#EEE8DE', { roughness: 0.9 })), 0.04), -8.15, 2.1, mid + 0.15);
   put(scene, rbox(0.42, 0.14, len, '#E2D9C8', 0.03), -8.15, 4.25, mid + 0.15);
   put(scene, rbox(0.06, 0.18, len, '#6E5440', 0.02), -7.97, 0.09, mid + 0.15);
   for (const z of [12.4, 16.8, 20.6, 24.4]) wallWindow(-7.98, 2.1, z, 1.5, 1.5, Math.PI / 2, 2);
 
   /* floors: corridors in pale tiles, each room its own carpet */
   const corridor = gridTex('#D7D2CA', 'rgba(120,110,100,.25)', 2);
-  floorZone(-8, 14, WING.corA[0], WING.corA[1], corridor, 1.2);
-  floorZone(WING.corB[0], WING.corB[1], WING.corA[1], Z1, corridor, 1.2);
+  registerFloorMat(floorZone(-8, 14, WING.corA[0], WING.corA[1], corridor, 1.2).material);
+  registerFloorMat(floorZone(WING.corB[0], WING.corB[1], WING.corA[1], Z1, corridor, 1.2).material);
   DEPTS.forEach((d, i) => floorZone(d.x0, d.x1, d.z0, d.z1, speckTex(CARPETS[i], 3000, 0.06), 0.8));
 
   /* walls: the core's front gets two doors; glass between the rooms and the corridors, half walls between rooms */

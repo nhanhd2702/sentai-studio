@@ -1,38 +1,158 @@
-// Choosing the backdrop: default Sentai HQ office theme (city), countryside or beach.
+// Choosing the backdrop & world theme: office (Sentai HQ), garden (Zen Garden), mountain (Mountain Cabin), city (Penthouse Skyline).
 import * as THREE from 'three';
 import { state } from '../../core/state.js';
+import { STATIC } from '../../core/env.js';
+import { DEMO } from '../../demo/demo.js';
+import { TOKEN } from '../../net/live.js';
 import { scene } from '../../scene/renderer.js';
-import { OFFICE_THEME } from '../../themes/office/index.js';
-import { buildCountry } from './countryside.js';
-import { buildBeach } from './beach.js';
-import { cityDay, cityNight, viewTex } from '../windows.js';
+import { canvasTex, mat } from '../../scene/blocks.js';
+import { GY, boxAt, cI, cPick, cR, colorize, cr, mergeAll, mergedTo, vmat } from '../terrace.js';
+import { REACH } from '../layout.js';
+import { THEME_REFS } from '../theme-refs.js';
+import { THEME_REGISTRY } from '../../themes/index.js';
+import { THEME_STORAGE_KEY, normalizeThemeId, readStoredTheme } from '../../themes/contract.js';
+import { makeSkyTex, makeThemeWindowTex } from '../../themes/shared.js';
+import { ambient } from '../../audio/ambient.js';
+import { buildCity, dotTex, poolTex } from './city.js';
+import { curvePts, geoAt, karst, nearOffice, nightBits, poolsAt, prism, ribbon, sdToXZ, tallOk, waterTex } from './shared.js';
+import { cityDay, cityNight } from '../windows.js';
 import { isNightHour, night, setNight } from '../room-update.js';
 import { buildGrid, fp } from '../../interact/first-person.js';
 import { t as tr } from '../../../i18n/index.js';
 
-export let THEMES;
-export let THEME;
-export function setScene(name, apply = true) {
-  const t = THEMES[name] || THEMES.city;
-  if (!t.group) { t.group = new THREE.Group(); t.group.userData.noMerge = true; scene.add(t.group); t.live = t.build(t.group); t.live.night(night); }
-  if (!t.wins) t.wins = [viewTex(t.view, false), viewTex(t.view, true)];
-  for (const x of Object.values(THEMES)) if (x.group) x.group.visible = x === t;
+export let THEMES = null;
+export let THEME = null;
+
+let currentThemeId = 'office';
+const themeListeners = new Set();
+
+export function getThemeId() {
+  return currentThemeId;
+}
+
+export function onThemeChange(fn) {
+  if (typeof fn !== 'function') return () => {};
+  themeListeners.add(fn);
+  return () => { themeListeners.delete(fn); };
+}
+
+function notifyThemeListeners(id, contract) {
+  for (const fn of themeListeners) {
+    try { fn(id, contract); } catch { /* listener error */ }
+  }
+}
+
+function persistThemeToServer(themeId) {
+  if (DEMO || STATIC || !state.isLocal || typeof fetch !== 'function') return;
+  const qs = TOKEN ? `?k=${encodeURIComponent(TOKEN)}` : '';
+  fetch(`/api/prefs${qs}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ theme: themeId }),
+  }).catch(() => {});
+}
+
+export function setTheme(id, { apply = true, persist = false } = {}) {
+  const resolvedId = normalizeThemeId(id);
+  const contract = THEME_REGISTRY.resolve(resolvedId);
+  const finalId = contract ? contract.id : resolvedId;
+  currentThemeId = finalId;
+  state.themeId = finalId;
+  try { localStorage.setItem(THEME_STORAGE_KEY, finalId); } catch { /* storage blocked */ }
+  ambient?.setSound?.(contract?.ambientSound || 'office');
+  if (persist) persistThemeToServer(finalId);
+
+  if (typeof document !== 'undefined') {
+    for (const b of document.querySelectorAll('[data-scene]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.scene === finalId));
+    }
+  }
+
+  // 2D Lite Safety: stay safe when called before the 3D world finishes booting.
+  if (!state.world || !THEMES) {
+    notifyThemeListeners(finalId, contract);
+    return finalId;
+  }
+
+  const t = THEMES[finalId] || THEMES.office;
+  if (!t.group) {
+    t.group = new THREE.Group();
+    t.group.userData.noMerge = true;
+    scene.add(t.group);
+    t.live = t.build(t.group, REACH()) || { night() {} };
+    t.live.night?.(night);
+  }
+  if (!t.wins) {
+    t.wins = [
+      makeThemeWindowTex(finalId, false, canvasTex),
+      makeThemeWindowTex(finalId, true, canvasTex),
+    ];
+  }
+  if (!t.skyDay && finalId !== 'office' && t.contract?.palette) {
+    t.skyDay = makeSkyTex(t.contract.palette.skyDay, t.contract.palette.fogColor, '#F2F6FA', canvasTex);
+  }
+  if (!t.skyNight && finalId !== 'office' && t.contract?.palette) {
+    t.skyNight = makeSkyTex('#050914', t.contract.palette.skyNight, '#222F4D', canvasTex);
+  }
+  for (const x of Object.values(THEMES)) {
+    if (x.group) x.group.visible = x === t;
+  }
   THEME = t;
-  try { localStorage.setItem('office-scene', name); } catch { /* storage blocked */ }
-  for (const b of document.querySelectorAll('[data-scene]')) b.setAttribute('aria-pressed', String(b.dataset.scene === name));
+  t.contract?.applyInteriorTheme?.(THEME_REFS, { night });
   if (fp.grid) fp.grid = buildGrid();
   if (apply) setNight(night);
+  notifyThemeListeners(finalId, contract);
+  return finalId;
+}
+
+export function setScene(id, apply = true) {
+  return setTheme(id, { apply, persist: false });
 }
 
 export function setup() {
-  /* ---------- backdrop: Sentai HQ office (city) / countryside / beach ---------- */
-  THEMES = {
-    city: { label: OFFICE_THEME.label.vi || tr('world.scene.city'), build: (g) => OFFICE_THEME.buildBackdrop(g), fog: [OFFICE_THEME.palette.fogColor, OFFICE_THEME.palette.skyNight], wins: [cityDay, cityNight] },
-    country: { label: tr('world.scene.country'), build: buildCountry, fog: ['#D6E4D3', '#14222C'], view: 'country' },
-    beach: { label: tr('world.scene.beach'), build: buildBeach, fog: ['#D2E6F1', '#12223A'], view: 'beach' },
+  const ctxBase = {
+    state,
+    buildCity,
+    dotTex,
+    poolTex,
+    canvasTex,
+    mat,
+    GY,
+    mergeAll,
+    mergedTo,
+    vmat,
+    boxAt,
+    colorize,
+    cR,
+    cI,
+    cPick,
+    cr,
+    sdToXZ,
+    nearOffice,
+    tallOk,
+    ribbon,
+    curvePts,
+    geoAt,
+    waterTex,
+    karst,
+    nightBits,
+    poolsAt,
+    prism,
   };
-  THEME = THEMES.city;
-  { let saved = 'city'; try { saved = localStorage.getItem('office-scene') || 'city'; } catch { /* storage blocked */ } setScene(THEMES[saved] ? saved : 'city', false); }
+  THEMES = {};
+  for (const contract of THEME_REGISTRY.list()) {
+    THEMES[contract.id] = {
+      id: contract.id,
+      label: contract.label.vi || tr(`world.scene.${contract.id}`),
+      contract,
+      build: (g, reachBox) => contract.buildBackdrop(g, reachBox, { ...ctxBase, reachBox }),
+      fog: [contract.palette.fogColor, contract.palette.skyNight],
+      wins: contract.id === 'office' ? [cityDay, cityNight] : null,
+    };
+  }
+  THEME = THEMES.office;
+  const initial = state.themeId || readStoredTheme(typeof localStorage !== 'undefined' ? localStorage : null);
+  setTheme(initial, { apply: false, persist: false });
   if (!state.nightManual) setNight(isNightHour()); else setNight(night);
   setInterval(() => { if (!state.nightManual && night !== isNightHour()) setNight(isNightHour()); }, 1000);
 }

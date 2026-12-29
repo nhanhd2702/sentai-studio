@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { PRO, rand } from '../core/env.js';
 import { scene } from '../scene/renderer.js';
 import { canvasTex, cyl, mat, noOutline, put, rbox, rug, toonMat } from '../scene/blocks.js';
+import { registerFloorMat, registerWallMat } from './theme-refs.js';
 
 export function setup() {
   /* room floor and walls */
@@ -25,7 +26,8 @@ export function setup() {
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(16, 12), noOutline(toonMat({ map: floorTex, roughness: 0.55 })));
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.002; floor.receiveShadow = true; scene.add(floor);
-  const wallM = mat('#F1E6D2', { roughness: 0.9 }), wainM = mat('#C9D5B2', { roughness: 0.85 }), slatM = mat('#B9C6A1'), trimM = mat('#8C6646', { roughness: 0.6 });
+  registerFloorMat(floor.material);
+  const wallM = registerWallMat(mat('#F1E6D2', { roughness: 0.9 })), wainM = mat('#C9D5B2', { roughness: 0.85 }), slatM = mat('#B9C6A1'), trimM = mat('#8C6646', { roughness: 0.6 });
   put(scene, rbox(16.6, 4.2, 0.3, wallM, 0.04), 0, 2.1, -6.15);
   put(scene, rbox(0.3, 4.2, 12.6, wallM, 0.04), -8.15, 2.1, 0);
   put(scene, rbox(16, 1.25, 0.04, wainM, 0.01), 0, 0.63, -5.99);

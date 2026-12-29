@@ -5,6 +5,7 @@ import { state } from '../core/state.js';
 import { HQ, PRO, rand } from '../core/env.js';
 import { scene } from '../scene/renderer.js';
 import { canvasTex, cyl, mat, put, rbox } from '../scene/blocks.js';
+import { registerTerraceMat } from './theme-refs.js';
 
 /* ---------- room shell ---------- */
 export const BULB_OFF = new THREE.Color('#EDE6D6'), BULB_ON = new THREE.Color(3.4, 2.6, 1.45);
@@ -86,6 +87,7 @@ export function setup() {
   terrace = new THREE.Mesh(HQ ? new THREE.BoxGeometry(24.6, 0.3, 37.2) : PRO ? new THREE.BoxGeometry(24.6, 0.3, 20.2) : new THREE.BoxGeometry(21, 0.3, 17.4), mat('#3A3F47', { map: tileTex, roughness: 0.85 }));
   if (HQ) terrace.position.set(3.4, -0.42, 10.1); else if (PRO) terrace.position.set(3.4, -0.42, 1.6); else terrace.position.set(1.6, -0.42, 2.0);
    terrace.receiveShadow = true;
+   registerTerraceMat(terrace.material);
    scene.add(terrace);
   const FZ = HQ ? 28.5 : 11.5;   // the terrace's front railing
   if (PRO) { railing(15.5, -8.4, 15.5, FZ); railing(-8.8, FZ, 15.5, FZ); } else { railing(11.9, -6.8, 11.9, 10.5); railing(-8.8, 10.5, 11.9, 10.5); }

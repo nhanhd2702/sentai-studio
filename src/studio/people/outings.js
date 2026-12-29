@@ -14,7 +14,7 @@ import { TOKEN } from '../net/live.js';
 import { scene } from '../scene/renderer.js';
 import { mat } from '../scene/blocks.js';
 import { DZ, LIFT_X, lift, liftArrive, liftDown } from '../world/entrance.js';
-import { THEME, THEMES } from '../world/backdrops/index.js';
+import { THEME } from '../world/backdrops/index.js';
 import { DESK_SPOTS, DOOR_IN, DOOR_OUT, STATIONS, allocate } from './navigation.js';
 import { showMeal } from './breaks.js';
 import { later } from './errands.js';
@@ -37,7 +37,7 @@ import { t as tr } from '../../i18n/index.js';
 let run = null;     // the outing under way: { kind: 'shop' | 'lunch', w, stage, … }
 let lookAt = 90;    // (sim seconds) the next look for a trip to the shop: not in the first minute and a half
 let lunchDay = '';  // the day the lunch was ordered
-export const street = () => (THEMES && THEME === THEMES.city && THEME.live?.street) || null;
+export const street = () => (THEME?.live?.street) || null;
 const say = (w, text) => { w.say('idle', text); setTimeout(() => { if (w.lastSay?.text === text) w.hush(); }, 4500); };
 // asleep at their own place, nothing else going on: free to go out
 export const resting = (w) => !w.sub && w.root.parent && !w.leaving && !w.away && !w.homeBound && !w.chore && !w.after && !w.want && w.phase !== 'walk'

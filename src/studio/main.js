@@ -12,7 +12,7 @@ import * as sceneLights from './scene/lights.js';
 import * as sceneQuality from './scene/quality.js';
 import * as worldTerrace from './world/terrace.js';
 import * as worldBackdropsCity from './world/backdrops/city.js';
-import { OFFICE_THEME } from './themes/office/index.js';
+import { THEME_REGISTRY } from './themes/index.js';
 import * as worldLayout from './world/layout.js';
 import * as worldCozyRoom from './world/cozy-room.js';
 import * as worldWindows from './world/windows.js';
@@ -249,8 +249,8 @@ const MODULES = [
 ];
 
 // what the 2D list needs (its rows, the top bar and drawers, the group chat, the live connection or the demo)
-// register default Sentai HQ Office theme
-state.themes = { office: OFFICE_THEME };
+// register all world theme packs for both 2D lite and 3D modes
+state.themes = Object.fromEntries(THEME_REGISTRY.list().map((theme) => [theme.id, theme]));
 const LIST = new Set([coreEnv, uiEventText, uiIcons, peopleWorkers, uiLite, uiActivity, uiSessionDrawer, uiMacDrawer, uiVault, uiTopbar, uiKanban,
   interactPlaceCards, uiSettings, uiGroupChat, uiGroupChatView, uiStuck, uiMacApprove, uiModels, uiCacheWords, netLive, lifeYourTurn, audioSfx, audioAmbient, uiPermissions,
   uiPhone, uiNotify, demoDemo, replayReplay, replayTimeline, uiTicks]);

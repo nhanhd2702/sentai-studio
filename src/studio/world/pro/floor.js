@@ -10,12 +10,13 @@ import { DZ, STAIR } from '../entrance.js';
 import { PODS, officeChair } from '../desks.js';
 import { nightHooks, trinket } from '../props/trinkets.js';
 import { OFFICE_MARK, PRO_FX, armchair, backPanel, chairUph, diningSet, floorZone, glassWall, gridTex, leftPanel, lowWall, plankTex, plateTex, speckTex } from './pieces.js';
+import { registerFloorMat, registerWallMat } from '../theme-refs.js';
 import { t as tr } from '../../../i18n/index.js';
 
 function buildProFloor() {
   /* shell: slab, the two outer walls, their caps */
   put(scene, rbox(22.6, 0.5, 17.6, '#7A5A3E', 0.05), 3, -0.25, 0.5);
-  const wallM = mat('#EEE8DE', { roughness: 0.9 });
+  const wallM = registerWallMat(mat('#EEE8DE', { roughness: 0.9 }));
   put(scene, rbox(22.6, 4.2, 0.3, wallM, 0.04), 3, 2.1, -8.15);
   // (the left one with the stairs' doorway in it, beside the lift: world/entrance.js hangs the door)
   { const a = STAIR.z - STAIR.w / 2, b = STAIR.z + STAIR.w / 2;
@@ -29,7 +30,7 @@ function buildProFloor() {
 
   /* floors */
   const devWood = plankTex(32, 74, 22), darkWood = plankTex(24, 46, 34), warmWood = plankTex(28, 58);
-  floorZone(-3.6, 8.6, -1.6, 9, devWood);                                                   // dev floor: pale oak walkway
+  registerFloorMat(floorZone(-3.6, 8.6, -1.6, 9, devWood).material);                         // dev floor: pale oak walkway
   floorZone(-3.6, 8.6, -3, -1.6, gridTex('#D7D2CA', 'rgba(120,110,100,.25)', 2), 1.2);     // corridor
   floorZone(-8, -2.6, -8, -3, speckTex('#4A5566', 3000, 0.06), 0.8);                        // director: carpet
   floorZone(-2.6, 3.0, -8, -3, speckTex('#8D939C', 3000, 0.06), 0.8);                       // meeting: carpet

@@ -9,7 +9,7 @@ import { camera, controls, fpCam, renderPass, renderer, resize, scene } from '..
 import { cat, petCat } from '../world/props/cat.js';
 import { DOOR_IN, DOOR_OUT } from '../people/navigation.js';
 import { DZ, LIFT_X, lift } from '../world/entrance.js';
-import { THEME, THEMES } from '../world/backdrops/index.js';
+import { THEME } from '../world/backdrops/index.js';
 import { toast } from '../ui/activity.js';
 import { sfx } from '../audio/sfx.js';
 import { sessions, subs, workers } from '../people/workers.js';
@@ -59,7 +59,7 @@ export function makeAvatar() {
 // CSS2D labels ignore their parents' visibility, so the name tag is toggled with the body.
 function showAvatar() { const v = fp.on && fp.third; if (fp.avatar) fp.avatar.visible = v; if (fp.tag) fp.tag.visible = v; }
 /* ---------- out on the street ---------- */
-const street = () => (THEMES && THEME === THEMES.city && THEME.live?.street) || null;
+const street = () => (THEME?.live?.street) || null;
 // the way out of the building, on the pavement: the side of the block nearest the lift (or the door)
 const wayOut = (S) => { const x = lift ? LIFT_X : DOOR_OUT.x; return S.exits(x, DZ)[0] || null; };
 let fade = null;

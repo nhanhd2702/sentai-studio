@@ -1,5 +1,6 @@
 // Default Sentai HQ Office world theme implementing ThemeContract.
-import { buildCity } from '../../world/backdrops/city.js';
+// Delegates 3D city construction to ctx.buildCity so this module remains Node-importable.
+import { applyInteriorPalette } from '../../world/theme-refs.js';
 
 export const OFFICE_THEME = {
   id: 'office',
@@ -8,8 +9,8 @@ export const OFFICE_THEME = {
     skyDay: '#BFD8F2',
     skyNight: '#0F1626',
     fogColor: '#C9DDF2',
-    floorColor: '#E8E3D9',
-    wallColor: '#F4F0E8',
+    floorColor: '#FFFFFF',
+    wallColor: '#EEE8DE',
     accentGlow: '#00ACC1',
   },
   lighting: {
@@ -18,10 +19,18 @@ export const OFFICE_THEME = {
     nightLamps: true,
   },
   buildBackdrop(group, reachBox, ctx) {
-    return buildCity(group, reachBox, ctx);
+    if (typeof ctx?.buildCity === 'function') {
+      return ctx.buildCity(group, reachBox, ctx);
+    }
+    return { update() {}, night() {} };
   },
-  applyInteriorTheme(refs, ctx) {},
-  updateAmbient(dt, t, ctx) {},
+  applyInteriorTheme(refs) {
+    applyInteriorPalette(refs, OFFICE_THEME.palette, {
+      floorTint: '#FFFFFF',
+      terraceTint: '#3A3F47',
+    });
+  },
+  updateAmbient() {},
   ambientSound: 'office',
 };
 

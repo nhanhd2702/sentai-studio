@@ -5,6 +5,7 @@ import { scene } from '../../scene/renderer.js';
 import { canvasTex, cyl, fitText, mat, noOutline, put, rbox, toonMat } from '../../scene/blocks.js';
 import { metal, woodDark, woodMid } from '../terrace.js';
 import { partitionGlass } from '../furniture/server-racks.js';
+import { registerWallMat } from '../theme-refs.js';
 
 /* ---------- the company floor (pro plan) ----------
    Rooms along the two outer walls (tall things only there, so nothing hides the floor from the camera), glass or
@@ -135,5 +136,5 @@ export function diningSet(x, z) {   // a table for four, chairs on the long side
 export function setup() {
   // Interior walls are real walls, 14 cm thick, shown cut away at 1.3 m like an architect's model so the camera sees
   // into every room: a dark cap where the cut is, skirting on both faces, and at each doorway jambs and a threshold.
-  lowWallM = mat('#ECE6DC', { roughness: 0.9 }); cutM = mat('#3B4049', { roughness: 0.7 }); skirtM = mat('#8D7F70', { roughness: 0.7 }); jambM = mat('#6E6052', { roughness: 0.6 });
+  lowWallM = registerWallMat(mat('#ECE6DC', { roughness: 0.9 })); cutM = mat('#3B4049', { roughness: 0.7 }); skirtM = mat('#8D7F70', { roughness: 0.7 }); jambM = mat('#6E6052', { roughness: 0.6 });
 }

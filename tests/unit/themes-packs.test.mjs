@@ -1,0 +1,198 @@
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  THEME_REFS,
+  registerWallMat,
+  registerFloorMat,
+  registerTerraceMat,
+  registerAccentMat,
+  allThemeMats,
+  applyInteriorPalette,
+} from '../../src/studio/world/theme-refs.js';
+import {
+  ALL_THEMES,
+  THEME_REGISTRY,
+  OFFICE_THEME,
+  GARDEN_THEME,
+  MOUNTAIN_THEME,
+  CITY_THEME,
+} from '../../src/studio/themes/index.js';
+import { validateThemeContract } from '../../src/studio/themes/contract.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..', '..');
+
+function makeFakeMat(initial = '#000000', withEmissive = false) {
+  const mat = {
+    colorHex: initial,
+    color: {
+      set(hex) {
+        mat.colorHex = hex;
+      },
+    },
+  };
+  if (withEmissive) {
+    mat.emissiveHex = '#000000';
+    mat.emissive = {
+      set(hex) {
+        mat.emissiveHex = hex;
+      },
+    };
+  }
+  return mat;
+}
+
+describe('Interior theme refs (src/studio/world/theme-refs.js)', () => {
+  test('registers shell materials, deduplicates, exposes allThemeMats, and applies palettes safely', () => {
+    THEME_REFS.wallMats.clear();
+    THEME_REFS.floorMats.clear();
+    THEME_REFS.terraceMats.clear();
+    THEME_REFS.accentMats.clear();
+
+    const wall = makeFakeMat('#111111');
+    const floor = makeFakeMat('#222222');
+    const terrace = makeFakeMat('#333333');
+    const accentEmissive = makeFakeMat('#444444', true);
+    const accentColorOnly = makeFakeMat('#555555', false);
+
+    assert.equal(registerWallMat(wall), wall);
+    registerWallMat(wall); // duplicate ignored
+    assert.equal(registerFloorMat(floor), floor);
+    assert.equal(registerTerraceMat(terrace), terrace);
+    assert.equal(registerAccentMat(accentEmissive), accentEmissive);
+    assert.equal(registerAccentMat(accentColorOnly), accentColorOnly);
+
+    const list = allThemeMats();
+    assert.equal(list.length, 5);
+    assert.ok(list.includes(wall));
+    assert.ok(list.includes(floor));
+    assert.ok(list.includes(terrace));
+    assert.ok(list.includes(accentEmissive));
+    assert.ok(list.includes(accentColorOnly));
+
+    applyInteriorPalette(
+      THEME_REFS,
+      {
+        wallColor: '#F3ECDD',
+        floorColor: '#F7EEDB',
+        accentGlow: '#F4A5BA',
+      },
+      { terraceTint: '#596658' }
+    );
+
+    assert.equal(wall.colorHex, '#F3ECDD');
+    assert.equal(floor.colorHex, '#F7EEDB');
+    assert.equal(terrace.colorHex, '#596658');
+    assert.equal(accentEmissive.emissiveHex, '#F4A5BA');
+    assert.equal(accentColorOnly.colorHex, '#F4A5BA');
+
+    // Explicit floorTint overrides palette.floorColor
+    applyInteriorPalette(
+      THEME_REFS,
+      {
+        wallColor: '#DCE3EE',
+        floorColor: '#CCCCCC',
+        accentGlow: '#38BDF8',
+      },
+      { floorTint: '#DFE6F2', terraceTint: '#333B4A' }
+    );
+    assert.equal(floor.colorHex, '#DFE6F2');
+    assert.equal(terrace.colorHex, '#333B4A');
+
+    // Empty/missing refs or palette never throw
+    assert.doesNotThrow(() => {
+      applyInteriorPalette(null, { wallColor: '#FFFFFF' });
+      applyInteriorPalette({}, { wallColor: '#FFFFFF', floorColor: '#FFFFFF', accentGlow: '#FFFFFF' });
+      applyInteriorPalette(THEME_REFS, null);
+      registerWallMat(null);
+      registerFloorMat(undefined);
+    });
+
+    THEME_REFS.wallMats.clear();
+    THEME_REFS.floorMats.clear();
+    THEME_REFS.terraceMats.clear();
+    THEME_REFS.accentMats.clear();
+  });
+});
+
+describe('Four 3D world theme packs (src/studio/themes/index.js)', () => {
+  test('all four packs validate against ThemeContract with exact IDs, labels, ambient sounds, and distinct palettes', () => {
+    assert.deepEqual(THEME_REGISTRY.ids(), ['office', 'garden', 'mountain', 'city']);
+    assert.equal(ALL_THEMES.length, 4);
+    assert.equal(THEME_REGISTRY.get('office'), OFFICE_THEME);
+    assert.equal(THEME_REGISTRY.get('garden'), GARDEN_THEME);
+    assert.equal(THEME_REGISTRY.get('mountain'), MOUNTAIN_THEME);
+    assert.equal(THEME_REGISTRY.get('city'), CITY_THEME);
+
+    const expectedSounds = {
+      office: 'office',
+      garden: 'stream',
+      mountain: 'wind',
+      city: 'rain',
+    };
+
+    for (const theme of ALL_THEMES) {
+      assert.equal(validateThemeContract(theme), theme);
+      assert.equal(theme.ambientSound, expectedSounds[theme.id]);
+      assert.ok(theme.label.vi.trim().length > 0, `${theme.id} missing label.vi`);
+      assert.ok(theme.label.en.trim().length > 0, `${theme.id} missing label.en`);
+    }
+
+    // Distinct visual identity across all 4 themes
+    assert.equal(new Set(ALL_THEMES.map((t) => t.palette.skyDay)).size, 4);
+    assert.equal(new Set(ALL_THEMES.map((t) => t.palette.fogColor)).size, 4);
+    assert.equal(new Set(ALL_THEMES.map((t) => t.palette.wallColor)).size, 4);
+    assert.equal(new Set(ALL_THEMES.map((t) => t.palette.accentGlow)).size, 4);
+  });
+
+  test('each theme applies its interior palette and safely handles updateAmbient without a live backdrop', () => {
+    for (const theme of ALL_THEMES) {
+      const refs = {
+        wallMats: new Set([makeFakeMat()]),
+        floorMats: new Set([makeFakeMat()]),
+        terraceMats: new Set([makeFakeMat()]),
+        accentMats: new Set([makeFakeMat('#000000', true)]),
+      };
+      theme.applyInteriorTheme(refs, { night: false });
+      const [wall] = refs.wallMats;
+      assert.equal(wall.colorHex, theme.palette.wallColor, `${theme.id} wallColor mismatch`);
+
+      assert.doesNotThrow(() => theme.updateAmbient(0.016, 1.0, { night: false, live: null }));
+      assert.doesNotThrow(() => theme.updateAmbient(0.016, 2.0, { night: true, live: {} }));
+    }
+
+    // OFFICE_THEME delegates buildBackdrop to ctx.buildCity when provided
+    const sentinel = { update() {}, night() {}, street: {} };
+    let receivedGroup = null;
+    const fakeGroup = {};
+    const live = OFFICE_THEME.buildBackdrop(fakeGroup, { x0: -11, x1: 14.5, z0: -9, z1: 13.5 }, {
+      buildCity(g) {
+        receivedGroup = g;
+        return sentinel;
+      },
+    });
+    assert.equal(receivedGroup, fakeGroup);
+    assert.equal(live, sentinel);
+  });
+});
+
+describe('Street invariant & optimize exemption guards', () => {
+  test('first-person.js, guard.js, and outings.js read THEME?.live?.street instead of THEME === THEMES.city', () => {
+    for (const rel of [
+      'src/studio/interact/first-person.js',
+      'src/studio/people/guard.js',
+      'src/studio/people/outings.js',
+    ]) {
+      const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      assert.equal(src.includes('THEME === THEMES.city'), false, `${rel} must not hardcode THEME === THEMES.city`);
+      assert.equal(src.includes('THEME?.live?.street'), true, `${rel} should read THEME?.live?.street`);
+    }
+  });
+
+  test('optimize.js exempts allThemeMats() from static merging', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/studio/core/optimize.js'), 'utf8');
+    assert.equal(src.includes('allThemeMats'), true, 'optimize.js should import and spread allThemeMats()');
+    assert.equal(src.includes('...allThemeMats()'), true, 'optimize.js denyMat should spread ...allThemeMats()');
+  });
+});

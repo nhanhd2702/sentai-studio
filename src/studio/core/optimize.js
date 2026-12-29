@@ -5,6 +5,7 @@ import { PRO } from './env.js';
 import { SOFTWARE_GL, camera, renderer, scene } from '../scene/renderer.js';
 import { lampBulbs } from '../scene/blocks.js';
 import { bollards } from '../world/terrace.js';
+import { allThemeMats } from '../world/theme-refs.js';
 import { glassM } from '../world/windows.js';
 import { clockG, globeTilt, shelf } from '../world/furniture/room-pieces.js';
 import { ledMesh } from '../world/furniture/server-racks.js';
@@ -42,7 +43,7 @@ import { t as tr } from '../../i18n/index.js';
    up by code stays as it was. The first-person walls are taken from the separate meshes first. */
 function optimizeStatic() {
   if (!fp.grid) fp.grid = buildGrid();
-  const denyMat = new Set([...screens, ...lampBulbs, ...bollards, ...chairs, coffeeLed, prnLed, aqLight, arcM, marqM, tvM, neonM, glassM, paperM, binM, paperBallM, pillowM, flakeM,
+  const denyMat = new Set([...screens, ...lampBulbs, ...bollards, ...chairs, ...allThemeMats(), coffeeLed, prnLed, aqLight, arcM, marqM, tvM, neonM, glassM, paperM, binM, paperBallM, pillowM, flakeM,
     ...(PRO ? [PRO_FX.logoM, ...PRO_FX.stalls.map((x) => x.sign)] : []),
     boardFace.material, ...DESKS.map((d) => d.bed.m)]);
   const denyObj = new Set([board, doorPivot, rocket, globeTilt, clockG, cat.g, vac.g, paper, ledMesh, ...bins.map((b) => b.g), ...fishes.map((f) => f.g), ...bubbles,

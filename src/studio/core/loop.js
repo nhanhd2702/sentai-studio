@@ -15,7 +15,7 @@ import { updateAltar } from '../life/altar.js';
 import { updateTests } from '../life/tests.js';
 import { updatePost } from '../life/post.js';
 import { lite } from '../ui/lite.js';
-import { particles, rocketState, updateRoom } from '../world/room-update.js';
+import { night, particles, rocketState, updateRoom } from '../world/room-update.js';
 import { updateMarkers } from '../ui/activity.js';
 import { setView } from '../ui/camera-bar.js';
 import { updateProps } from '../interact/props.js';
@@ -186,7 +186,8 @@ export function loop(now = 0) {
   updatePost(dt);
   updateIncident(state.sim);
   if (PERF) lap('life');
-  if (THEME.live) THEME.live.update(dt, state.sim);
+  if (THEME?.live?.update) THEME.live.update(dt, state.sim);
+  THEME?.contract?.updateAmbient?.(dt, state.sim, { night, live: THEME.live });
   if (PERF) lap('street');
   updateZs(dt);
   updateMarkers(state.sim);

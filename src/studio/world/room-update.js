@@ -28,6 +28,7 @@ import { macSnap } from '../ui/mac-drawer.js';
 import { doorKick } from '../interact/props.js';
 import { syncTimeBtns } from '../ui/settings.js';
 import { THEME, THEMES } from './backdrops/index.js';
+import { THEME_REFS } from './theme-refs.js';
 import { t as tr, locale } from '../../i18n/index.js';
 
 /* ---------- particles, rocket ---------- */
@@ -153,19 +154,25 @@ export function setNight(on) {
   $('stage-wrap').classList.toggle('is-day', !on);
   const nb = $('btn-night'); nb.setAttribute('aria-pressed', String(on)); nb.replaceChildren(icon(on ? 'moon' : 'sun'));
   scene.environment = on ? envNight : envDay;
-  hemi.intensity = on ? 0.18 : 0.25; hemi.color.set(on ? '#8FA3D9' : '#FFF4DC'); hemi.groundColor.set(on ? '#2E3654' : '#A9B98A');
-  sun.intensity = on ? 0.55 : 1.35; sun.color.set(on ? '#9DB2FF' : '#FFE6C7');
-  for (const l of lamps) if (!ROOM_LAMPS.some((r) => r.l === l)) l.intensity = on ? 4.5 : 0;
-  glassM.map = THEME.wins[on ? 1 : 0]; glassM.color.setScalar(on ? 1.35 : 0.95);
+  const lighting = THEME?.contract?.lighting;
+  const ambScale = lighting ? lighting.ambientIntensity / 0.72 : 1;
+  hemi.intensity = (on ? 0.18 : 0.25) * ambScale; hemi.color.set(on ? '#8FA3D9' : '#FFF4DC'); hemi.groundColor.set(on ? '#2E3654' : '#A9B98A');
+  sun.intensity = on ? 0.55 : 1.35; sun.color.set(on ? '#9DB2FF' : (lighting?.sunColor || '#FFE6C7'));
+  const lampsOn = on && (lighting?.nightLamps !== false);
+  for (const l of lamps) if (!ROOM_LAMPS.some((r) => r.l === l)) l.intensity = lampsOn ? 4.5 : 0;
+  if (THEME?.wins) glassM.map = THEME.wins[on ? 1 : 0];
+  glassM.color.setScalar(on ? 1.35 : 0.95);
   for (const b of lampBulbs) b.color.copy(on ? BULB_ON : BULB_OFF);
   for (const b of bollards) b.color.copy(on ? BULB_ON : BULB_OFF);
   renderer.toneMappingExposure = on ? 1.0 : 0.78;
   bloom.strength = on ? 0.55 : 0.12; bloom.enabled = on;   // by day nothing reaches the threshold: skip its passes
   bloom.threshold = on ? 0.9 : 1.6;
   bloom.highPassUniforms.luminosityThreshold.value = bloom.threshold;
-  scene.background = on ? skyNight : THEME.sky || skyDay;
-  scene.fog.color.set(THEME.fog[on ? 1 : 0]);
-  for (const t of Object.values(THEMES)) if (t.live) t.live.night(on);
+  scene.background = on ? (THEME?.skyNight || skyNight) : (THEME?.skyDay || THEME?.sky || skyDay);
+  const fogCol = THEME?.fog?.[on ? 1 : 0] ?? (on ? THEME?.contract?.palette?.skyNight : THEME?.contract?.palette?.fogColor);
+  if (fogCol && scene.fog) scene.fog.color.set(fogCol);
+  THEME?.contract?.applyInteriorTheme?.(THEME_REFS, { night: on });
+  for (const t of Object.values(THEMES || {})) if (t.live?.night) t.live.night(on);
   for (const f of nightHooks) f(on);
   syncTimeBtns();
   applyWeather();
