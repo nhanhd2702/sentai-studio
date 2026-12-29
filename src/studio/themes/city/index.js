@@ -5,7 +5,21 @@ import * as THREE from 'three';
 import { applyInteriorPalette } from '../../world/theme-refs.js';
 import { buildSoftMistTex, makeDotTex } from '../shared.js';
 
-function buildCityPenthouseBackdrop(G, _reachBox, ctx) {
+const DEFAULT_TERRACE_BOUNDS = Object.freeze({ x0: -8.9, x1: 15.7, z0: -8.5, z1: 11.7 });
+
+function resolvePenthouseBounds(box) {
+  if (
+    box &&
+    Number.isFinite(box.x0) && Number.isFinite(box.x1) &&
+    Number.isFinite(box.z0) && Number.isFinite(box.z1) &&
+    box.x1 > box.x0 && box.z1 > box.z0
+  ) {
+    return box;
+  }
+  return null;
+}
+
+function buildCityPenthouseBackdrop(G, reachBox, ctx) {
   const {
     state, GY, mergedTo, vmat, boxAt, cR, cPick,
     nearOffice, tallOk, nightBits,
@@ -90,20 +104,34 @@ function buildCityPenthouseBackdrop(G, _reachBox, ctx) {
     }
   }
 
-  // Subtle penthouse rooftop glass lounge trim around the terrace perimeter
+  // Penthouse parapet/accent trim hugging all 4 terrace perimeter edges
+  const bounds = resolvePenthouseBounds(ctx?.terraceBox)
+    || resolvePenthouseBounds(reachBox)
+    || DEFAULT_TERRACE_BOUNDS;
+  const spanX = bounds.x1 - bounds.x0;
+  const spanZ = bounds.z1 - bounds.z0;
+  const cx = (bounds.x0 + bounds.x1) / 2;
+  const cz = (bounds.z0 + bounds.z1) / 2;
+  const trimT = 0.52;
+  const trimH = 0.42;
+  const trimY = -0.42; // spans [-0.63, -0.21], hugging terrace slab [-0.57, -0.27] with a 6 cm lip
+  const halfT = trimT / 2;
   const trim = [];
   const trimSpecs = [
-    [0, GY - 0.18, -10.4, 34, 0.38, 0.55],
-    [-12.5, GY - 0.18, 4.5, 0.55, 0.38, 34],
+    [cx, trimY, bounds.z0 - halfT, spanX + trimT * 2, trimH, trimT, spanX + trimT, 0.08], // rear (-z)
+    [cx, trimY, bounds.z1 + halfT, spanX + trimT * 2, trimH, trimT, spanX + trimT, 0.08], // front (+z)
+    [bounds.x0 - halfT, trimY, cz, trimT, trimH, spanZ, 0.08, spanZ + trimT],             // left (-x)
+    [bounds.x1 + halfT, trimY, cz, trimT, trimH, spanZ, 0.08, spanZ + trimT],             // right (+x)
   ];
-  for (const [tx, ty, tz, tw, th, td] of trimSpecs) {
+  for (const [tx, ty, tz, tw, th, td, gw, gd] of trimSpecs) {
     trim.push(boxAt(tw, th, td, tx, ty, tz, '#334155'));
-    cyanWins.push(boxAt(tw > td ? tw - 0.4 : 0.08, 0.08, td > tw ? td - 0.4 : 0.08, tx, ty + 0.21, tz, '#FFFFFF'));
+    cyanWins.push(boxAt(gw, 0.06, gd, tx, ty + trimH / 2 + 0.03, tz, '#FFFFFF'));
   }
 
   mergedTo(G, towers, vmat({ roughness: 0.36, metalness: 0.45 }));
   mergedTo(G, crowns, vmat({ roughness: 0.42, metalness: 0.55 }));
-  mergedTo(G, trim, vmat({ roughness: 0.5, metalness: 0.4 }));
+  const trimMesh = mergedTo(G, trim, vmat({ roughness: 0.5, metalness: 0.4 }));
+  if (trimMesh) trimMesh.userData.role = 'penthouse-trim';
 
   const warmLit = nightBits(G, warmWins, '#FFD07A');
   const cyanLit = nightBits(G, cyanWins, '#4FD1FF');

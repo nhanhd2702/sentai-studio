@@ -2,6 +2,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   THEME_REFS,
   registerWallMat,
@@ -174,6 +176,97 @@ describe('Four 3D world theme packs (src/studio/themes/index.js)', () => {
     });
     assert.equal(receivedGroup, fakeGroup);
     assert.equal(live, sentinel);
+  });
+
+  test('city penthouse trim adapts position and span to reachBox bounds (cozy vs hq vs default pro)', () => {
+    const noopCtx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, closePath() {}, fill() {}, stroke() {},
+      createLinearGradient() { return { addColorStop() {} }; },
+      createRadialGradient() { return { addColorStop() {} }; },
+    };
+    const fakeCanvasTex = (w, h, draw) => {
+      draw(noopCtx, w, h);
+      const t = new THREE.Texture();
+      t.repeat = new THREE.Vector2(1, 1);
+      t.offset = new THREE.Vector2(0, 0);
+      return t;
+    };
+    const makeCtx = () => {
+      const state = { envSeed: 1 };
+      const cr = () => {
+        state.envSeed = (state.envSeed + 0x6D2B79F5) | 0;
+        let t = Math.imul(state.envSeed ^ (state.envSeed >>> 15), 1 | state.envSeed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const cR = (a, b) => a + cr() * (b - a);
+      const cPick = (a) => a[Math.floor(cr() * a.length)];
+      const GY = -0.58;
+      const colorize = (g, c) => {
+        const col = new THREE.Color(c);
+        const a = new Float32Array(g.attributes.position.count * 3);
+        for (let i = 0; i < a.length; i += 3) { a[i] = col.r; a[i + 1] = col.g; a[i + 2] = col.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+        return g;
+      };
+      const boxAt = (w, h, d, x, y, z, c) => colorize(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+      const mergeAll = (list) => mergeGeometries(list.some((g) => !g.index) ? list.map((g) => (g.index ? g.toNonIndexed() : g)) : list);
+      const mergedTo = (G, list, m, shadow = true) => {
+        if (!list.length) return null;
+        const o = new THREE.Mesh(mergeAll(list), m);
+        o.castShadow = shadow;
+        o.receiveShadow = true;
+        G.add(o);
+        return o;
+      };
+      const vmat = (o = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...o });
+      const nearOffice = (x, z, m = 2.5) => x > -11 - m && x < 14.5 + m && z > -9 - m && z < 13.5 + m;
+      const tallOk = (x, z, h = 6) => {
+        if (nearOffice(x, z)) return false;
+        const d = x + z, s = x - z;
+        return d < -20 || (Math.abs(s) > 27 && d < 14) || (d >= 14 && Math.abs(s) > 21 && h < 4) || (d > 26 && h < 2.5);
+      };
+      const nightBits = (G, list, color) => {
+        if (!list.length) return null;
+        const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.06, 0.06, 0.07) });
+        const o = new THREE.Mesh(mergeAll(list), m);
+        G.add(o);
+        return (on) => m.color.copy(on ? new THREE.Color(color) : new THREE.Color(0.08, 0.08, 0.09));
+      };
+      return { state, GY, mergeAll, mergedTo, vmat, boxAt, cR, cPick, nearOffice, tallOk, nightBits, canvasTex: fakeCanvasTex, dotTex: fakeCanvasTex(32, 32, () => {}) };
+    };
+
+    const getTrimBox = (reachBox) => {
+      const G = new THREE.Group();
+      CITY_THEME.buildBackdrop(G, reachBox, makeCtx());
+      const trim = G.children.find((o) => o.userData?.role === 'penthouse-trim');
+      assert.ok(trim, 'expected merged penthouse-trim mesh');
+      trim.geometry.computeBoundingBox();
+      return trim.geometry.boundingBox;
+    };
+
+    const cozy = { x0: -8.9, x1: 12.1, z0: -6.7, z1: 10.7 };
+    const hq = { x0: -8.9, x1: 15.7, z0: -8.5, z1: 28.7 };
+    const proDefault = { x0: -8.9, x1: 15.7, z0: -8.5, z1: 11.7 };
+    const trimT = 0.52;
+
+    const cozyBox = getTrimBox(cozy);
+    const hqBox = getTrimBox(hq);
+    const defaultBox = getTrimBox(null);
+
+    const checkMatches = (bb, b, label) => {
+      assert.ok(Math.abs(bb.min.x - (b.x0 - trimT)) < 1e-4, `${label} min.x`);
+      assert.ok(Math.abs(bb.max.x - (b.x1 + trimT)) < 1e-4, `${label} max.x`);
+      assert.ok(Math.abs(bb.min.z - (b.z0 - trimT)) < 1e-4, `${label} min.z`);
+      assert.ok(Math.abs(bb.max.z - (b.z1 + trimT)) < 1e-4, `${label} max.z`);
+      assert.ok(bb.min.y <= -0.57 && bb.max.y >= -0.27, `${label} y should hug terrace slab [-0.57, -0.27]`);
+    };
+
+    checkMatches(cozyBox, cozy, 'cozy');
+    checkMatches(hqBox, hq, 'hq');
+    checkMatches(defaultBox, proDefault, 'default pro');
+    assert.ok(hqBox.max.z > cozyBox.max.z + 15, 'hq trim must extend further forward than cozy trim');
   });
 });
 

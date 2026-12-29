@@ -1,7 +1,7 @@
 // Choosing the backdrop & world theme: office (Sentai HQ), garden (Zen Garden), mountain (Mountain Cabin), city (Penthouse Skyline).
 import * as THREE from 'three';
 import { state } from '../../core/state.js';
-import { STATIC } from '../../core/env.js';
+import { HQ, PRO, STATIC } from '../../core/env.js';
 import { DEMO } from '../../demo/demo.js';
 import { TOKEN } from '../../net/live.js';
 import { scene } from '../../scene/renderer.js';
@@ -110,8 +110,14 @@ export function setScene(id, apply = true) {
 }
 
 export function setup() {
+  const terraceBox = HQ
+    ? { x0: -8.9, x1: 15.7, z0: -8.5, z1: 28.7 }
+    : PRO
+      ? { x0: -8.9, x1: 15.7, z0: -8.5, z1: 11.7 }
+      : { x0: -8.9, x1: 12.1, z0: -6.7, z1: 10.7 };
   const ctxBase = {
     state,
+    terraceBox,
     buildCity,
     dotTex,
     poolTex,
