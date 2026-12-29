@@ -455,21 +455,29 @@ export function setup() {
   wsSelect?.addEventListener('focus', syncWorkspaceOptions);
   wsSelect?.addEventListener('mousedown', syncWorkspaceOptions);
 
+  let submitting = false;
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (submitting) return;
     const prompt = String(promptEl?.value || '').trim();
     if (!prompt) return;
     const workspace = String(wsCustom?.value || '').trim() || String(wsSelect?.value || '').trim();
     const ranger = String(rangerEl?.value || '').trim();
 
+    submitting = true;
     if (submitBtn) {
       submitBtn.disabled = true;
       submitBtn.textContent = tr('ui.activityPanel.kanban.submitting');
     }
-    const r = await createTask({ prompt, workspace, ranger, source: 'web' });
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = tr('ui.activityPanel.kanban.submit');
+    let r = null;
+    try {
+      r = await createTask({ prompt, workspace, ranger, source: 'web' });
+    } finally {
+      submitting = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = tr('ui.activityPanel.kanban.submit');
+      }
     }
 
     if (r?.ok && r.task) {

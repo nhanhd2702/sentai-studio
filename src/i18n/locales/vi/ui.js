@@ -128,6 +128,18 @@ export default {
       megazordTitle: 'Megazord đang bật: {projects}',
       noWorkspace: 'chung',
       sourceChat: 'Chat',
+      demo: {
+        t1Title: 'Sửa lỗi phân trang trong shop-api',
+        t1Prompt: 'Rà soát và sửa lỗi phân trang trong route giỏ hàng của shop-api.',
+        t1Handoff: 'Workspace: ~/projects/shop-api\nSquad: DEV\nRanger: Pink (QA)\n\nRà soát và sửa lỗi phân trang trong route giỏ hàng của shop-api.',
+        t2Title: 'Dựng bố cục component HeroArt',
+        t2Prompt: 'Hoàn thiện component HeroArt đáp ứng trên landing-page.',
+        t3Title: 'Duyệt kế hoạch terraform staging',
+        t3Prompt: 'Kiểm tra diff terraform staging trước khi triển khai.',
+        t3Error: 'Cần bạn duyệt trước khi chạy apply',
+        t4Title: 'Cập nhật hướng dẫn cài đặt',
+        t4Prompt: 'Bổ sung các bước khởi chạy trên Windows PowerShell.',
+      },
     },
   },
   cameraToolbar: {

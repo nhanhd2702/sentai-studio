@@ -23,20 +23,39 @@ export function notifyWait(s, e) {
 }
 
 /* ---------- the phone window: home-LAN QR pairing and PIN configuration backed by GET /api/lan and POST /api/pin. ---------- */
-const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => null);
+const post = (url, body) =>
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(async (r) => {
+      const data = await r.json().catch(() => null);
+      if (data && typeof data === 'object') return { ...data, status: r.status };
+      return { ok: r.ok, status: r.status };
+    })
+    .catch(() => null);
+function pinErrorText(r) {
+  if (r?.locked || r?.status === 429) return tr('topbar.phone.lanPinLocked');
+  if (r?.error === 'invalid_current_pin') return tr('topbar.phone.lanPinWrongCurrent');
+  if (r?.error === 'weak_pin') return tr('topbar.phone.lanPinWeak');
+  return r?.message || r?.error || tr('drawer.unreachable');
+}
 let lanInfo = null;
 let lanLoading = false;
+let lanError = false;
 async function loadLan() {
   if (!state.isLocal) return null;
   lanLoading = true;
+  lanError = false;
   try {
-    const r = await fetch('/api/lan', { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+    const r = await fetch('/api/lan', { cache: 'no-store' }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (r?.ok) {
       lanInfo = r;
       state.lanUrl = r.lanUrl || null;
       state.lanBase = r.lanUrl || null;
       state.hasPin = Boolean(r.hasPin);
+    } else {
+      lanError = true;
     }
+  } catch {
+    lanError = true;
   } finally {
     lanLoading = false;
   }
@@ -71,6 +90,8 @@ export function renderPhone() {
 
   if (lanLoading && !lanInfo) {
     conn.append(el('p', 'muted pm-wait', tr('topbar.phone.lanLoading')));
+  } else if (lanError && !lanInfo) {
+    conn.append(el('p', 'pm-err', tr('topbar.phone.lanLoadError')));
   } else if (lanInfo) {
     const host = lanInfo.host || '127.0.0.1';
     if (isLoopbackHost(host)) {
@@ -88,12 +109,23 @@ export function renderPhone() {
     } else {
       conn.append(el('p', 'muted pm-note', tr('topbar.phone.lanNoIp')));
     }
+    if (lanError) {
+      conn.append(el('p', 'pm-err', tr('topbar.phone.lanLoadError')));
+    }
   } else {
-    conn.append(el('p', 'muted pm-note', tr('topbar.phone.lanNoIp')));
+    conn.append(el('p', 'muted pm-wait', tr('topbar.phone.lanLoading')));
   }
 
   const refresh = el('button', 'btn btn--sm', tr('topbar.phone.lanRefresh')); refresh.type = 'button';
-  refresh.addEventListener('click', () => { refresh.disabled = true; loadLan().then(renderPhone); });
+  refresh.disabled = lanLoading;
+  refresh.addEventListener('click', async () => {
+    refresh.disabled = true;
+    lanLoading = true;
+    lanError = false;
+    renderPhone();
+    await loadLan();
+    renderPhone();
+  });
   conn.append(refresh);
 
   // PIN management: set or rotate a strong 6–10 digit PIN right from localhost via POST /api/pin.
@@ -128,7 +160,7 @@ export function renderPhone() {
       renderPhone();
       return;
     }
-    err.textContent = r?.error === 'weak_pin' ? tr('topbar.phone.lanPinWeak') : (r?.message || r?.error || tr('drawer.unreachable'));
+    err.textContent = pinErrorText(r);
     err.hidden = false;
     field.focus();
   });
@@ -189,7 +221,7 @@ function phoneSide(body) {
     e.preventDefault(); save.disabled = true;
     const r = await post('/api/pin', { current: now.value, pin: next.value }); save.disabled = false;
     if (r?.ok) { renderPhone(); toast(tr('topbar.phone.pinChanged')); return; }
-    err.textContent = r?.error === 'weak_pin' ? tr('topbar.phone.lanPinWeak') : (r?.message || r?.error || tr('drawer.unreachable')); err.hidden = false;
+    err.textContent = pinErrorText(r); err.hidden = false;
   });
   form.append(now, next, save);
   body.append(el('h4', 'pm-h', tr('topbar.phone.pinChangeTitle')), form, err, el('p', 'muted pm-note', tr('topbar.phone.pinPhoneNote')));
@@ -203,7 +235,12 @@ function phoneSide(body) {
 export function setup() {
   /* ---------- phone modal, bell, night, closing ---------- */
   state.lanUrl = null; state.lanBase = null; state.phonePin = null;
-  for (const id of ['btn-phone', 'btn-phone-top']) $(id)?.addEventListener('click', () => { $('phone-modal').hidden = false; renderPhone(); if (state.isLocal) loadLan().then(renderPhone); });
+  for (const id of ['btn-phone', 'btn-phone-top']) $(id)?.addEventListener('click', async () => {
+    $('phone-modal').hidden = false;
+    if (state.isLocal) { lanLoading = true; lanError = false; }
+    renderPhone();
+    if (state.isLocal) { await loadLan(); renderPhone(); }
+  });
   try { bellOn = localStorage.getItem('office-bell') === '1' && Notification.permission === 'granted'; } catch { /* storage blocked */ }
   $('btn-bell').addEventListener('click', async () => {
     if (!bellOn && Notification.permission !== 'granted') { const p = await Notification.requestPermission(); if (p !== 'granted') { toast(tr('topbar.bellBlocked')); return; } }

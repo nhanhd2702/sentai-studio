@@ -128,6 +128,18 @@ export default {
       megazordTitle: 'Megazord active: {projects}',
       noWorkspace: 'general',
       sourceChat: 'Chat',
+      demo: {
+        t1Title: 'Fix pagination edge case in shop-api',
+        t1Prompt: 'Audit and fix pagination edge case in shop-api cart route.',
+        t1Handoff: 'Workspace: ~/projects/shop-api\nSquad: DEV\nRanger: Pink (QA)\n\nAudit and fix pagination edge case in shop-api cart route.',
+        t2Title: 'Build HeroArt component layout',
+        t2Prompt: 'Implement responsive HeroArt component for landing-page.',
+        t3Title: 'Review terraform staging plan',
+        t3Prompt: 'Review terraform staging diff before deploy.',
+        t3Error: 'Approval required before apply',
+        t4Title: 'Update install guide docs',
+        t4Prompt: 'Document local Windows PowerShell startup steps.',
+      },
     },
   },
   cameraToolbar: {
