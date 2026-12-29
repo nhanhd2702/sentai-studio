@@ -22,7 +22,11 @@ function writeAtomicJson(filePath, data) {
     // Windows file locks / AV scanners can trigger EPERM or EACCES on atomic rename.
     if (err && (err.code === 'EPERM' || err.code === 'EACCES')) {
       fs.copyFileSync(tmpPath, filePath);
-      fs.unlinkSync(tmpPath);
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure for temporary file.
+      }
       return;
     }
     try {

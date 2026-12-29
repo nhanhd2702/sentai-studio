@@ -30,7 +30,7 @@ Sentai Studio biến các phiên Antigravity đang chạy trên máy thành mộ
 ### 2. Alpha Thư Ký, Mini-Kanban & Megazord Mode (Phase 2)
 - **Bảng việc Alpha (Mini-Kanban 4 cột)**: `Chờ làm` (`queued`) → `Đang chạy` (`active`) → `Cần duyệt` (`attention`) → `Hoàn thành` (`done`).
 - **Giao việc từ Chat hoặc Composer**: Dùng `/task <nội dung>` hay `@alpha <nội dung>` trong nhóm chat, hoặc tạo trực tiếp trong tab **Bảng việc Alpha**.
-- **Điều phối 3 tầng miễn phí**: Thử `local_api` (Antigravity Language Server bridge) → fallback `cli` (`antigravity`) → fallback `handoff` (tạo prompt bàn giao + nút **Copy & Mở Antigravity**).
+- **Điều phối 3 tầng miễn phí**: Thử `local_api` (Antigravity Language Server bridge) → fallback `cli` (`agy`) → fallback `handoff` (tạo prompt bàn giao + nút **Copy & Mở Antigravity**).
 - **Megazord Mode**: Tự động kích hoạt huy hiệu `MEGAZORD` trên Topbar khi có từ **3 Ranger trở lên** cùng chạy trên một dự án.
 
 ### 3. Thế Giới 3D & Âm Thanh Nền Ambient (Phase 3)

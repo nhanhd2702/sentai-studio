@@ -133,16 +133,20 @@ describe('Sentai Studio E2E', { concurrency: false }, () => {
     assert.ok(port > 0 && port !== 4320, `Expected ephemeral port, got ${port}`);
 
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sentai-e2e-'));
+    const childEnv = {
+      ...process.env,
+      NODE_ENV: 'production',
+      SENTAI_DATA_DIR: dataDir,
+    };
+    delete childEnv.ANTIGRAVITY_LS_ADDRESS;
+    delete childEnv.ANTIGRAVITY_CSRF_TOKEN;
+
     child = spawn(
       process.execPath,
       [serverScript, '--port', String(port), '--host', '127.0.0.1', '--data-dir', dataDir],
       {
         cwd: rootDir,
-        env: {
-          ...process.env,
-          NODE_ENV: 'production',
-          SENTAI_DATA_DIR: dataDir,
-        },
+        env: childEnv,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       }
@@ -346,8 +350,6 @@ describe('Sentai Studio E2E', { concurrency: false }, () => {
     const pidPath = path.join(dataDir, 'sentai.pid');
     assert.equal(fs.existsSync(pidPath), true, 'sentai.pid must exist before shutdown');
 
-    const exitPromise = waitForChildExit(child, 10_000);
-
     if (process.platform === 'win32') {
       const stopRes = spawnSync(
         'powershell.exe',
@@ -364,12 +366,12 @@ describe('Sentai Studio E2E', { concurrency: false }, () => {
       child.kill('SIGTERM');
     }
 
-    await exitPromise;
+    await waitForChildExit(child, 10_000);
     assert.equal(fs.existsSync(pidPath), false, 'sentai.pid must be removed after clean shutdown');
 
     await assert.rejects(
       () => apiJson(port, '/api/health'),
-      (err) => Boolean(err),
+      (err) => err?.code === 'ECONNREFUSED' || err?.code === 'ECONNRESET',
       'Server must stop accepting connections after shutdown'
     );
   });

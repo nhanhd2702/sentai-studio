@@ -87,7 +87,7 @@ function Remove-SentaiPidIfMatches {
     if (-not (Test-Path -LiteralPath $PathToPid)) { return }
     if ($ExpectedPid -gt 0) {
         $rec = Read-SentaiPidRecord -PathToPid $PathToPid
-        if ($rec -and $rec.pid -ne $ExpectedPid) { return }
+        if (-not $rec -or $rec.pid -ne $ExpectedPid) { return }
     }
     try {
         Remove-Item -LiteralPath $PathToPid -Force -ErrorAction SilentlyContinue
@@ -404,7 +404,7 @@ try {
                     Show-TrayBalloon -Message "Đã chuyển về chế độ nội bộ (127.0.0.1:$Port)."
                 }
             } else {
-                Show-TrayBalloon -Message "Không thể khởi động lại Server. Hãy kiểm tra sentai.log." -Level "Error"
+                Show-TrayBalloon -Message "Không thể khởi động lại Server. Hãy kiểm tra sentai.log và sentai.err.log." -Level "Error"
             }
         } finally {
             $script:lanItem.Enabled = $true
@@ -422,7 +422,7 @@ try {
             if ($ok) {
                 Show-TrayBalloon -Message "Đã khởi động lại Sentai Studio tại http://localhost:$Port."
             } else {
-                Show-TrayBalloon -Message "Khởi động lại thất bại. Hãy mở sentai.log để xem chi tiết." -Level "Error"
+                Show-TrayBalloon -Message "Khởi động lại thất bại. Hãy mở sentai.log và sentai.err.log để xem chi tiết." -Level "Error"
             }
         } finally {
             $script:lanItem.Enabled = $true

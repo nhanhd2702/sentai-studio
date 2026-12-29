@@ -75,7 +75,7 @@ Mở bảng bên phải → chọn tab **Bảng việc Alpha** để quản lý 
 ### 2.3. Ba tầng điều phối miễn phí
 Khi giao một việc mới, Alpha Dispatcher lần lượt thử 3 tầng theo thứ tự ưu tiên:
 1. **`API` (`local_api`)**: Gửi thẳng vào Antigravity Language Server cục bộ (khi đã cấu hình `bridge.json` hoặc biến môi trường `ANTIGRAVITY_LS_ADDRESS` + `ANTIGRAVITY_CSRF_TOKEN`).
-2. **`CLI` (`cli`)**: Nếu chưa có kết nối Language Server, thử gọi lệnh CLI `antigravity` cục bộ.
+2. **`CLI` (`cli`)**: Nếu chưa có kết nối Language Server, thử gọi lệnh CLI `agy` cục bộ.
 3. **`Handoff` (`handoff`)**: Nếu cả 2 tầng trên không sẵn sàng, Sentai Studio đóng gói sẵn prompt chuẩn (`Workspace`, `Squad`, `Ranger`, nội dung yêu cầu) và hiện nút **Copy & Mở Antigravity** để sao chép prompt vào clipboard và gọi giao thức `antigravity://`.
 
 ### 2.4. Megazord Mode
