@@ -25,7 +25,7 @@ let unsubSfx = null;
 function resolveThemeId(id) {
   if (id !== undefined && id !== null && id !== '') return normalizeThemeId(id);
   if (state.themeId) return normalizeThemeId(state.themeId);
-  return normalizeThemeId(getThemeId() || readStoredTheme(typeof localStorage !== 'undefined' ? localStorage : null));
+  return normalizeThemeId(getThemeId() || readStoredTheme());
 }
 
 function ensureAudioSubs() {
@@ -78,8 +78,11 @@ export function syncAmbientUi(themeIdFallback) {
 
 export function syncThemeUi(id) {
   const next = resolveThemeId(id);
+  const label = tr(`ui.topBar.scenes.${next}`);
   const pill = $('theme-pill');
-  if (pill) pill.textContent = tr(`ui.topBar.scenes.${next}`);
+  if (pill) pill.textContent = label;
+  const btn = btnTheme || $('btn-theme');
+  if (btn) btn.setAttribute('aria-label', `${label} — ${tr('ui.topBar.theme.title')}`);
 
   for (const b of document.querySelectorAll('[data-theme]')) {
     b.setAttribute('aria-pressed', String(b.dataset.theme === next));
@@ -119,11 +122,16 @@ export function setup() {
     if (th) {
       const id = normalizeThemeId(th.dataset.theme);
       if (!THEME_IDS.includes(id)) return;
+      const wasBooted = Boolean(state.world);
       ambient?.unlock?.();
       state.themeId = id;
       needWorld();
-      setTheme(id, { apply: true, persist: true });
-      syncThemeUi(id);
+      if (!wasBooted && state.world && getThemeId() === id) {
+        setTheme(id, { apply: false, persist: true });
+      } else {
+        setTheme(id, { apply: true, persist: true });
+        syncThemeUi(id);
+      }
       return;
     }
 
@@ -151,6 +159,6 @@ export function setup() {
     unsubTheme = onThemeChange((id) => syncThemeUi(id));
   }
 
-  const initial = state.themeId || readStoredTheme(typeof localStorage !== 'undefined' ? localStorage : null);
+  const initial = state.themeId || readStoredTheme();
   syncThemeUi(initial);
 }

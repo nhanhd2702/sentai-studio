@@ -10,7 +10,7 @@ import { GY, boxAt, cI, cPick, cR, colorize, cr, mergeAll, mergedTo, vmat } from
 import { REACH } from '../layout.js';
 import { THEME_REFS } from '../theme-refs.js';
 import { THEME_REGISTRY } from '../../themes/index.js';
-import { THEME_STORAGE_KEY, normalizeThemeId, readStoredTheme } from '../../themes/contract.js';
+import { THEME_STORAGE_KEY, normalizeThemeId, readStoredTheme, safeLocalStorage } from '../../themes/contract.js';
 import { makeSkyTex, makeThemeWindowTex } from '../../themes/shared.js';
 import { ambient } from '../../audio/ambient.js';
 import { buildCity, dotTex, poolTex } from './city.js';
@@ -52,13 +52,16 @@ function persistThemeToServer(themeId) {
   }).catch(() => {});
 }
 
-export function setTheme(id, { apply = true, persist = false } = {}) {
+export function setTheme(id, { apply = true, persist = false, saveStorage = true } = {}) {
   const resolvedId = normalizeThemeId(id);
   const contract = THEME_REGISTRY.resolve(resolvedId);
   const finalId = contract ? contract.id : resolvedId;
+  const themeChanged = finalId !== currentThemeId;
   currentThemeId = finalId;
   state.themeId = finalId;
-  try { localStorage.setItem(THEME_STORAGE_KEY, finalId); } catch { /* storage blocked */ }
+  if (saveStorage) {
+    try { safeLocalStorage()?.setItem(THEME_STORAGE_KEY, finalId); } catch { /* storage blocked */ }
+  }
   ambient?.setSound?.(contract?.ambientSound || 'office');
   if (persist) persistThemeToServer(finalId);
 
@@ -70,7 +73,13 @@ export function setTheme(id, { apply = true, persist = false } = {}) {
 
   // 2D Lite Safety: stay safe when called before the 3D world finishes booting.
   if (!state.world || !THEMES) {
-    notifyThemeListeners(finalId, contract);
+    if (themeChanged) notifyThemeListeners(finalId, contract);
+    return finalId;
+  }
+
+  // Skip redundant backdrop/grid/night work when the requested theme is already active and visible.
+  if (finalId === THEME?.id && THEME?.group?.visible) {
+    if (themeChanged) notifyThemeListeners(finalId, contract);
     return finalId;
   }
 
@@ -98,10 +107,10 @@ export function setTheme(id, { apply = true, persist = false } = {}) {
     if (x.group) x.group.visible = x === t;
   }
   THEME = t;
-  t.contract?.applyInteriorTheme?.(THEME_REFS, { night });
+  if (!apply) t.contract?.applyInteriorTheme?.(THEME_REFS, { night });
   if (fp.grid) fp.grid = buildGrid();
   if (apply) setNight(night);
-  notifyThemeListeners(finalId, contract);
+  if (themeChanged) notifyThemeListeners(finalId, contract);
   return finalId;
 }
 
@@ -157,7 +166,7 @@ export function setup() {
     };
   }
   THEME = THEMES.office;
-  const initial = state.themeId || readStoredTheme(typeof localStorage !== 'undefined' ? localStorage : null);
+  const initial = state.themeId || readStoredTheme();
   setTheme(initial, { apply: false, persist: false });
   if (!state.nightManual) setNight(isNightHour()); else setNight(night);
   setInterval(() => { if (!state.nightManual && night !== isNightHour()) setNight(isNightHour()); }, 1000);

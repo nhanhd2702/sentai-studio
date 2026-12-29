@@ -198,9 +198,16 @@ function buildGardenBackdrop(G, _reachBox, ctx) {
   const pPos = new Float32Array(PETALS * 3);
   const pSeed = [];
   for (let i = 0; i < PETALS; i++) {
-    const x = cR(-58, 50);
+    let x = cR(-58, 50);
+    let z = cR(-58, 42);
+    if (typeof nearOffice === 'function') {
+      for (let tries = 0; tries < 20; tries++) {
+        if (!nearOffice(x, z, 0.5)) break;
+        x = cR(-58, 50);
+        z = cR(-58, 42);
+      }
+    }
     const y = GY + cR(0.8, 13);
-    const z = cR(-58, 42);
     pPos.set([x, y, z], i * 3);
     pSeed.push({ x, z, ph: cR(0, Math.PI * 2), sp: cR(0.65, 1.35) });
   }
@@ -260,6 +267,7 @@ function buildGardenBackdrop(G, _reachBox, ctx) {
     ffCol,
     ffPh,
     GY,
+    nearOffice,
     tmpPt: new THREE.Vector3(),
     tmpNext: new THREE.Vector3(),
   };
@@ -337,9 +345,15 @@ export const GARDEN_THEME = {
         const p = g.pSeed[i];
         let y = g.pPos[i * 3 + 1] - dt * p.sp * 0.7;
         if (y < g.GY + 0.1) y = g.GY + 12.5;
-        g.pPos[i * 3] = p.x + Math.sin(t * 0.5 + p.ph) * 2.2;
+        let x = p.x + Math.sin(t * 0.5 + p.ph) * 2.2;
+        let z = p.z + Math.cos(t * 0.42 + p.ph) * 1.8;
+        if (typeof g.nearOffice === 'function' && g.nearOffice(x, z, 0.5)) {
+          x = p.x;
+          z = p.z;
+        }
+        g.pPos[i * 3] = x;
         g.pPos[i * 3 + 1] = y;
-        g.pPos[i * 3 + 2] = p.z + Math.cos(t * 0.42 + p.ph) * 1.8;
+        g.pPos[i * 3 + 2] = z;
       }
       g.petals.geometry.attributes.position.needsUpdate = true;
     }

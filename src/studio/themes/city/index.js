@@ -153,14 +153,25 @@ function buildCityPenthouseBackdrop(G, reachBox, ctx) {
   if (cyanBeacons) G.add(cyanBeacons);
 
   // Diagonal rain streaks rendered in a single LineSegments draw call
+  const sampleOutdoorXZ = () => {
+    let x = cR(-36, 40);
+    let z = cR(-36, 36);
+    if (typeof nearOffice === 'function') {
+      for (let tries = 0; tries < 20; tries++) {
+        if (!nearOffice(x, z, 0.5)) break;
+        x = cR(-36, 40);
+        z = cR(-36, 36);
+      }
+    }
+    return [x, z];
+  };
   const DROPS = 320;
   const rOrigin = new Float32Array(DROPS * 3);
   const rBase = new Float32Array(DROPS * 3);
   const rPos = new Float32Array(DROPS * 6);
   for (let i = 0; i < DROPS; i++) {
-    const rx = cR(-36, 40);
+    const [rx, rz] = sampleOutdoorXZ();
     const ry = GY + cR(0, 28);
-    const rz = cR(-36, 36);
     rOrigin.set([rx, ry, rz], i * 3);
     rBase.set([rx, ry, rz], i * 3);
     rPos.set([rx, ry, rz, rx - 0.16, ry - 1.15, rz + 0.08], i * 6);
@@ -233,8 +244,12 @@ export const CITY_THEME = {
       let rx = c.rBase[b] - driftX;
       let ry = c.rBase[b + 1] - fall;
       let rz = c.rBase[b + 2] + driftZ;
-      if (ry < c.GY - 1) {
+      let wrapped = false;
+      while (ry < c.GY - 1) {
         ry += 29;
+        wrapped = true;
+      }
+      if (wrapped) {
         rx = c.rOrigin[b];
         rz = c.rOrigin[b + 2];
       }

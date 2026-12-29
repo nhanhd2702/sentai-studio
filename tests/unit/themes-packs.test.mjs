@@ -268,6 +268,97 @@ describe('Four 3D world theme packs (src/studio/themes/index.js)', () => {
     checkMatches(defaultBox, proDefault, 'default pro');
     assert.ok(hqBox.max.z > cozyBox.max.z + 15, 'hq trim must extend further forward than cozy trim');
   });
+
+  test('Penthouse rain streaks and Garden sakura petals never spawn inside nearOffice(x, z, 0.5) and rain wraps cleanly on high dt', () => {
+    const noopCtx = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1,
+      fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, closePath() {}, fill() {}, stroke() {},
+      createLinearGradient() { return { addColorStop() {} }; },
+      createRadialGradient() { return { addColorStop() {} }; },
+    };
+    const fakeCanvasTex = (w, h, draw) => {
+      draw(noopCtx, w, h);
+      const t = new THREE.Texture();
+      t.repeat = new THREE.Vector2(1, 1);
+      t.offset = new THREE.Vector2(0, 0);
+      return t;
+    };
+    const makeOutdoorCtx = () => {
+      const state = { envSeed: 7 };
+      const cr = () => {
+        state.envSeed = (state.envSeed + 0x6D2B79F5) | 0;
+        let t = Math.imul(state.envSeed ^ (state.envSeed >>> 15), 1 | state.envSeed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const cR = (a, b) => a + cr() * (b - a);
+      const cPick = (a) => a[Math.floor(cr() * a.length)];
+      const GY = -0.58;
+      const colorize = (g, c) => {
+        const col = new THREE.Color(c);
+        const a = new Float32Array(g.attributes.position.count * 3);
+        for (let i = 0; i < a.length; i += 3) { a[i] = col.r; a[i + 1] = col.g; a[i + 2] = col.b; }
+        g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+        return g;
+      };
+      const boxAt = (w, h, d, x, y, z, c) => colorize(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c);
+      const geoAt = (g, x, y, z, c, ry = 0) => {
+        if (ry) g.rotateY(ry);
+        return colorize(g.translate(x, y, z), c);
+      };
+      const mergeAll = (list) => mergeGeometries(list.some((g) => !g.index) ? list.map((g) => (g.index ? g.toNonIndexed() : g)) : list);
+      const mergedTo = (G, list, m, shadow = true) => {
+        if (!list.length) return null;
+        const o = new THREE.Mesh(mergeAll(list), m);
+        o.castShadow = shadow;
+        o.receiveShadow = true;
+        G.add(o);
+        return o;
+      };
+      const vmat = (o = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...o });
+      const nearOffice = (x, z, m = 2.5) => x > -11 - m && x < 14.5 + m && z > -9 - m && z < 13.5 + m;
+      const tallOk = (x, z) => !nearOffice(x, z, 2.5);
+      const sdToXZ = (s, d) => [(s + d) / Math.SQRT2, (d - s) / Math.SQRT2];
+      const curvePts = (pts) => pts;
+      const ribbon = (pts, w, y, col) => {
+        const g = new THREE.PlaneGeometry(w, pts.length * 0.5).rotateX(-Math.PI / 2).translate(0, y, 0);
+        return col ? colorize(g, col) : g;
+      };
+      const waterTex = () => fakeCanvasTex(32, 32, () => {});
+      const nightBits = () => () => {};
+      const poolsAt = () => new THREE.Group();
+      return {
+        state, GY, mergeAll, mergedTo, vmat, boxAt, geoAt, cR, cPick,
+        nearOffice, tallOk, sdToXZ, curvePts, ribbon, waterTex, nightBits, poolsAt,
+        canvasTex: fakeCanvasTex, dotTex: fakeCanvasTex(32, 32, () => {}),
+      };
+    };
+
+    const cityCtx = makeOutdoorCtx();
+    const cityLive = CITY_THEME.buildBackdrop(new THREE.Group(), null, cityCtx);
+    const { rOrigin, rBase, rPos, GY } = cityLive._city;
+    for (let i = 0; i < rOrigin.length / 3; i++) {
+      assert.equal(cityCtx.nearOffice(rOrigin[i * 3], rOrigin[i * 3 + 2], 0.5), false, `rain origin ${i} spawned inside office`);
+      assert.equal(cityCtx.nearOffice(rPos[i * 6], rPos[i * 6 + 2], 0.5), false, `rain streak ${i} spawned inside office`);
+    }
+    CITY_THEME.updateAmbient(5.0, 10.0, { live: cityLive, night: false });
+    for (let i = 0; i < rBase.length / 3; i++) {
+      assert.ok(rBase[i * 3 + 1] >= GY - 1, `rain drop ${i} drifted below GY - 1 after high dt`);
+      assert.equal(cityCtx.nearOffice(rBase[i * 3], rBase[i * 3 + 2], 0.5), false, `wrapped rain drop ${i} inside office`);
+    }
+
+    const gardenCtx = makeOutdoorCtx();
+    const gardenLive = GARDEN_THEME.buildBackdrop(new THREE.Group(), null, gardenCtx);
+    const { pPos, pSeed } = gardenLive._garden;
+    for (let i = 0; i < pSeed.length; i++) {
+      assert.equal(gardenCtx.nearOffice(pSeed[i].x, pSeed[i].z, 0.5), false, `petal seed ${i} spawned inside office`);
+      assert.equal(gardenCtx.nearOffice(pPos[i * 3], pPos[i * 3 + 2], 0.5), false, `petal ${i} spawned inside office`);
+    }
+    GARDEN_THEME.updateAmbient(20.0, 5.0, { live: gardenLive, night: false });
+    for (let i = 0; i < pSeed.length; i++) {
+      assert.equal(gardenCtx.nearOffice(pPos[i * 3], pPos[i * 3 + 2], 0.5), false, `swayed/wrapped petal ${i} inside office`);
+    }
+  });
 });
 
 describe('Street invariant & optimize exemption guards', () => {

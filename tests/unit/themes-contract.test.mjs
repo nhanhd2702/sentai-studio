@@ -147,6 +147,24 @@ describe('ThemeContract & registry', () => {
     );
   });
 
+  test('readStoredTheme() returns office safely when globalThis.localStorage getter throws SecurityError', () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        const err = new Error('Access is denied for this document.');
+        err.name = 'SecurityError';
+        throw err;
+      },
+    });
+    try {
+      assert.equal(readStoredTheme(), 'office');
+    } finally {
+      if (desc) Object.defineProperty(globalThis, 'localStorage', desc);
+      else delete globalThis.localStorage;
+    }
+  });
+
   test('validateThemeContract accepts a complete contract and throws TypeError on invalid fields', () => {
     const valid = makeValidTheme();
     assert.equal(validateThemeContract(valid), valid);

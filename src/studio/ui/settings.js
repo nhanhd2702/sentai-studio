@@ -16,6 +16,7 @@ import { sfx } from '../audio/sfx.js';
 import { ambient } from '../audio/ambient.js';
 import { reportPresence } from './permissions.js';
 import { setTheme } from '../world/backdrops/index.js';
+import { normalizeThemeId } from '../themes/contract.js';
 import { syncAmbientUi, toggleThemePop } from './theme-switcher.js';
 import { TOKEN } from '../net/live.js';
 import { onQualityChange, quality, setQuality } from '../scene/quality.js';
@@ -112,7 +113,16 @@ export function setup() {
   popLook.addEventListener('click', (e) => {
     const tb = e.target.closest('[data-st-tab]'); if (tb) { showTab(tb.dataset.stTab); return; }
     if (e.target.closest('#st-close')) { togglePop(false); btnLook.focus(); return; }
-    const sc = e.target.closest('[data-scene]'); if (sc) { ambient?.unlock?.(); needWorld(); setTheme(sc.dataset.scene, { apply: true, persist: true }); return; }   // (the 2D list opened first: these change the 3D world)
+    const sc = e.target.closest('[data-scene]');
+    if (sc) {
+      const id = normalizeThemeId(sc.dataset.scene);
+      const wasBooted = Boolean(state.world);
+      ambient?.unlock?.();
+      state.themeId = id;
+      needWorld();
+      setTheme(id, { apply: wasBooted, persist: true });
+      return;
+    }   // (the 2D list opened first: these change the 3D world)
     const lk = e.target.closest('[data-look]'); if (lk) { setLook(lk.dataset.look); return; }
     const ly = e.target.closest('[data-layout]'); if (ly) { setLayout(ly.dataset.layout); return; }
     const lg = e.target.closest('[data-lang]'); if (lg) { setLang(lg.dataset.lang); return; }

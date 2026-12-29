@@ -474,6 +474,26 @@ describe('Procedural Web Audio ambient engine', () => {
     blockedEngine.dispose();
   });
 
+  test('second unlock() while already running with same sound/volume does not reschedule linearRampToValueAtTime', () => {
+    const ctx = makeFakeAudioContext();
+    const engine = createAmbientEngine({
+      createContext: () => ctx,
+      storage: makeMemoryStorage(),
+      fadeMs: 350,
+    });
+
+    engine.unlock();
+    const masterGain = ctx.nodes.gains[0];
+    const rampsAfterFirst = masterGain.gain.events.filter((e) => e.op === 'linearRampToValueAtTime').length;
+    assert.equal(rampsAfterFirst, 1);
+
+    engine.unlock();
+    const rampsAfterSecond = masterGain.gain.events.filter((e) => e.op === 'linearRampToValueAtTime').length;
+    assert.equal(rampsAfterSecond, 1);
+
+    engine.dispose();
+  });
+
   test('sfx.set(v) notifies onSfxToggle subscribers and supports unsubscribe', () => {
     const prevAdd = globalThis.addEventListener;
     globalThis.addEventListener = () => {};

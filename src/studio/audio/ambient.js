@@ -1,5 +1,5 @@
 // Procedural Web Audio API ambient soundscape engine (zero external audio files).
-import { AMBIENT_SOUNDS } from '../themes/contract.js';
+import { AMBIENT_SOUNDS, safeLocalStorage } from '../themes/contract.js';
 import { sfx, onSfxToggle } from './sfx.js';
 import { replay } from '../core/env.js';
 
@@ -265,7 +265,7 @@ function buildProfileGraph(ctx, kind) {
  */
 export function createAmbientEngine({
   createContext = null,
-  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+  storage = safeLocalStorage(),
   isMasterOn = null,
   isBlocked = null,
   fadeMs = DEFAULT_FADE_MS,
@@ -283,6 +283,7 @@ export function createAmbientEngine({
   let ctx = null;
   let masterGain = null;
   let activeProfile = null;
+  let lastAppliedGain = null;
   let disposed = false;
   const outgoing = new Set();
   const listeners = new Set();
@@ -334,9 +335,11 @@ export function createAmbientEngine({
     try {
       const g = ctx.createGain();
       const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
-      setParam(g.gain, shouldPlay() ? volume : 0, now);
+      const target = shouldPlay() ? volume : 0;
+      setParam(g.gain, target, now);
       g.connect(ctx.destination);
       masterGain = g;
+      lastAppliedGain = target;
     } catch {
       masterGain = null;
     }
@@ -348,7 +351,10 @@ export function createAmbientEngine({
     const now = Number.isFinite(ctx?.currentTime) ? ctx.currentTime : 0;
 
     if (!shouldPlay()) {
-      if (masterGain) rampParam(masterGain.gain, 0, now, fadeSec);
+      if (masterGain) {
+        rampParam(masterGain.gain, 0, now, fadeSec);
+        lastAppliedGain = 0;
+      }
       if (activeProfile) {
         const prev = activeProfile;
         activeProfile = null;
@@ -362,6 +368,7 @@ export function createAmbientEngine({
     if (!out) return;
 
     rampParam(out.gain, volume, now, fadeSec);
+    lastAppliedGain = volume;
 
     if (activeProfile && activeProfile.kind === sound) return;
     if (activeProfile) {
@@ -412,7 +419,12 @@ export function createAmbientEngine({
       }
     }
 
-    if (ctx.state === 'running') syncGraph();
+    if (ctx.state === 'running') {
+      const playing = shouldPlay();
+      if (!playing && !activeProfile && (!masterGain || lastAppliedGain === 0)) return;
+      if (playing && activeProfile?.kind === sound && lastAppliedGain === volume) return;
+      syncGraph();
+    }
   };
 
   const setEnabled = (v) => {
@@ -433,6 +445,7 @@ export function createAmbientEngine({
     if (shouldPlay() && masterGain && ctx?.state === 'running') {
       const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
       rampParam(masterGain.gain, volume, now, fadeSec);
+      lastAppliedGain = volume;
     }
     if (changed) notify();
   };
@@ -463,6 +476,7 @@ export function createAmbientEngine({
     if (masterGain) {
       try { masterGain.disconnect(); } catch { /* ignore */ }
       masterGain = null;
+      lastAppliedGain = null;
     }
     listeners.clear();
   };
@@ -496,7 +510,7 @@ export function setup() {
       const Ctx = typeof window !== 'undefined' ? (window.AudioContext || window.webkitAudioContext) : null;
       return Ctx ? new Ctx() : null;
     },
-    storage: typeof localStorage !== 'undefined' ? localStorage : null,
+    storage: safeLocalStorage(),
     isMasterOn: () => (sfx ? sfx.on : true),
     isBlocked: () => Boolean(replay?.on),
   });

@@ -56,15 +56,30 @@ export function migrateLegacyScene(id) {
 }
 
 /**
+ * Safely obtain globalThis.localStorage, returning null if reading the
+ * property throws (e.g. SecurityError in opaque-origin iframes) or is absent.
+ */
+export function safeLocalStorage() {
+  try {
+    return typeof globalThis !== 'undefined' && globalThis.localStorage
+      ? globalThis.localStorage
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Read the persisted theme ID from a Web Storage-like object, preferring
  * THEME_STORAGE_KEY and migrating LEGACY_SCENE_STORAGE_KEY if present.
  */
-export function readStoredTheme(storage = globalThis?.localStorage) {
-  if (!storage || typeof storage.getItem !== 'function') return DEFAULT_THEME_ID;
+export function readStoredTheme(storage) {
+  const store = storage === undefined ? safeLocalStorage() : storage;
+  if (!store || typeof store.getItem !== 'function') return DEFAULT_THEME_ID;
   try {
-    const stored = storage.getItem(THEME_STORAGE_KEY);
+    const stored = store.getItem(THEME_STORAGE_KEY);
     if (isNonEmptyString(stored)) return normalizeThemeId(stored);
-    const legacy = storage.getItem(LEGACY_SCENE_STORAGE_KEY);
+    const legacy = store.getItem(LEGACY_SCENE_STORAGE_KEY);
     if (isNonEmptyString(legacy)) return migrateLegacyScene(legacy);
   } catch {
     // Storage access can throw in restricted contexts; fall back to default.

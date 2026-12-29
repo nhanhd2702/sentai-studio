@@ -27,7 +27,7 @@ export default async function TopBar() {
             aria-expanded="false"
             aria-controls="pop-theme"
             title={t('ui.topBar.theme.title')}
-            aria-label={t('ui.topBar.theme.title')}
+            aria-label={`${t('ui.topBar.scenes.office')} — ${t('ui.topBar.theme.title')}`}
           >
             <span data-icon="palette"></span>
             <span id="theme-pill">{t('ui.topBar.scenes.office')}</span>
