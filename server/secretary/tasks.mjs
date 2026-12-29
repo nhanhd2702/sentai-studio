@@ -193,17 +193,27 @@ function normalizeText(value) {
 }
 
 function matchesHandoffSession(task, session) {
-  if (task.status !== 'queued' || task.sid) return false;
+  if (task.status !== 'queued' || task.sid || task.dispatchTier !== 'handoff') return false;
+  const isActiveSession =
+    session.status === 'running' ||
+    Boolean(session.stuck || session.danger || session.lastError);
+  if (!isActiveSession) return false;
+
   const taskWs = normalizeWorkspace(task.workspace);
   const sessionWs = normalizeWorkspace(session.cwd);
   if (!taskWs || !sessionWs || taskWs !== sessionWs) return false;
 
   const sourceText = normalizeText(task.prompt || task.title);
   if (!sourceText) return false;
-  const prefix = sourceText.slice(0, HANDOFF_PREFIX_LEN);
 
   const sessionTitle = normalizeText(session.title);
   const sessionPrompt = normalizeText(session.lastPrompt ?? session.prompt);
+
+  if (sourceText.length < 6) {
+    return sessionTitle === sourceText || sessionPrompt === sourceText;
+  }
+
+  const prefix = sourceText.slice(0, HANDOFF_PREFIX_LEN);
   return (
     (sessionTitle.length > 0 && sessionTitle.includes(prefix)) ||
     (sessionPrompt.length > 0 && sessionPrompt.includes(prefix))
@@ -421,15 +431,20 @@ export function createTaskStore({ dataDir, squadConfig = [], now = Date.now } = 
         const nextStatus = computeNextSessionStatus(task.status, session);
         const sidChanged = task.sid !== sid;
         const statusChanged = nextStatus !== task.status;
+        const nextDispatchError =
+          session.lastError && nextStatus === 'attention'
+            ? String(session.lastError)
+            : nextStatus === 'active' || nextStatus === 'done'
+              ? null
+              : task.dispatchError;
+        const errorChanged = nextDispatchError !== task.dispatchError;
 
-        if (sidChanged || statusChanged) {
+        if (sidChanged || statusChanged || errorChanged) {
           tasks[i] = {
             ...task,
             sid,
             status: nextStatus,
-            ...(session.lastError && nextStatus === 'attention'
-              ? { dispatchError: String(session.lastError) }
-              : {}),
+            dispatchError: nextDispatchError,
             updatedAt: now(),
           };
           changed = true;

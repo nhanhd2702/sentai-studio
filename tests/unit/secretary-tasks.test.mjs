@@ -1,4 +1,4 @@
-import { test, describe } from 'node:test';
+import { test, describe, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -270,6 +270,41 @@ describe('Alpha secretary role classifier & Mini-Kanban task store', () => {
         false
       );
 
+      // Historical idle session in the same workspace must NOT hijack queued handoff task
+      assert.equal(
+        store.syncFromSession({
+          sid: 'sid-historical-idle',
+          cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+          title: 'Kiểm tra và sửa lỗi parser quota trong accounts',
+          status: 'idle',
+        }),
+        false
+      );
+      assert.equal(store.get(handoffTask.id).status, 'queued');
+      assert.equal(store.get(handoffTask.id).sid, null);
+
+      // Non-handoff queued task & short-prompt substring must NOT hijack unrelated session
+      const shortQueuedTask = store.create({
+        title: 'fix',
+        prompt: 'fix',
+        workspace: 'D:\\AI\\Repos_Tools\\sentai-studio',
+      });
+      store.attachDispatch(shortQueuedTask.id, {
+        tier: 'handoff',
+        status: 'queued',
+        handoffPrompt: 'fix',
+      });
+      assert.equal(
+        store.syncFromSession({
+          sid: 'sid-unrelated-short',
+          cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+          title: 'prefix config setup',
+          status: 'running',
+        }),
+        false
+      );
+      assert.equal(store.get(shortQueuedTask.id).sid, null);
+
       // Matching normalized workspace + prompt prefix binds sid and transitions to active
       assert.equal(
         store.syncFromSession({
@@ -316,7 +351,47 @@ describe('Alpha secretary role classifier & Mini-Kanban task store', () => {
       );
       assert.equal(store.get(handoffTask.id).status, 'attention');
       assert.equal(store.get(handoffTask.id).dispatchError, 'Tool execution failed');
+
+      // Recovery back to running clears stale dispatchError
+      assert.equal(
+        store.syncFromSession({
+          sid: 'sid-handoff-99',
+          cwd: 'D:\\AI\\Repos_Tools\\sentai-studio',
+          status: 'running',
+        }),
+        true
+      );
+      assert.equal(store.get(handoffTask.id).status, 'active');
+      assert.equal(store.get(handoffTask.id).dispatchError, null);
     } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('writeAtomicJson falls back to copyFileSync + unlinkSync on Windows EPERM rename', () => {
+    const dir = makeTempDir();
+    let renameCalls = 0;
+    const renameMock = mock.method(fs, 'renameSync', () => {
+      renameCalls += 1;
+      const err = new Error('EPERM: operation not permitted, rename');
+      err.code = 'EPERM';
+      throw err;
+    });
+
+    try {
+      const store = createTaskStore({ dataDir: dir, now: () => 9001 });
+      const created = store.create({
+        title: 'Windows lock fallback',
+        prompt: 'Write tasks safely on EPERM',
+      });
+
+      assert.equal(renameCalls, 1);
+      assert.equal(fs.existsSync(path.join(dir, 'tasks.json.tmp')), false);
+      const disk = JSON.parse(fs.readFileSync(path.join(dir, 'tasks.json'), 'utf8'));
+      assert.equal(disk.tasks.length, 1);
+      assert.equal(disk.tasks[0].id, created.id);
+    } finally {
+      renameMock.mock.restore();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
