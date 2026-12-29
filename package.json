@@ -10,7 +10,11 @@
     "dev": "node server/index.mjs --dev",
     "build": "next build",
     "start": "node server/index.mjs",
-    "test": "node --test tests/unit/*.test.mjs"
+    "tray": "wscript \"Sentai Studio.vbs\"",
+    "stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/sentai-tray.ps1 -Stop",
+    "shortcuts": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-shortcuts.ps1 -Desktop",
+    "test": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "node --test tests/e2e/*.test.mjs"
   },
   "dependencies": {
     "next": "16.4.3",
