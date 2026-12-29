@@ -79,6 +79,19 @@ test('PowerShell packaging scripts have UTF-8 BOM, zero hardcoded paths, zero fo
   assert.doesNotMatch(trayContent, /\[string\]\$Host\b/i, 'sentai-tray.ps1 must not declare a -Host parameter');
   assert.doesNotMatch(trayContent, /ProcessStartInfo/i, 'sentai-tray.ps1 must avoid ProcessStartInfo pipe deadlocks');
   assert.match(trayContent, /Start-Process\b/, 'sentai-tray.ps1 must launch node via Start-Process');
+
+  const waitFnMatch = trayContent.match(/function\s+Wait-SentaiHealth\s*\{([\s\S]*?)\n\}/);
+  assert.ok(waitFnMatch, 'sentai-tray.ps1 must define Wait-SentaiHealth');
+  const waitFnBody = waitFnMatch[1];
+  const hasExitedIdx = waitFnBody.indexOf('$script:managedProc.HasExited');
+  const testHealthIdx = waitFnBody.indexOf('Test-SentaiHealth');
+  assert.ok(hasExitedIdx !== -1, 'Wait-SentaiHealth must check $script:managedProc.HasExited');
+  assert.ok(testHealthIdx !== -1 && hasExitedIdx < testHealthIdx, 'Wait-SentaiHealth must check HasExited before Test-SentaiHealth');
+  assert.match(
+    waitFnBody,
+    /\$health\.pid[\s\S]*?-eq[\s\S]*?\$script:managedProc\.Id/,
+    'Wait-SentaiHealth must verify $health.pid matches $script:managedProc.Id'
+  );
 });
 
 test('Sentai Studio.vbs resolves paths dynamically, launches tray hidden, and avoids hardcoded paths or forbidden brands', () => {

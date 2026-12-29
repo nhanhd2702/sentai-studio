@@ -239,9 +239,11 @@ function Wait-SentaiHealth {
     )
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        $health = Test-SentaiHealth -CheckPort $CheckPort
-        if ($health) { return $health }
         if ($script:managedProc -and $script:managedProc.HasExited) { return $null }
+        $health = Test-SentaiHealth -CheckPort $CheckPort
+        if ($health -and ((-not $script:managedProc) -or ($null -ne $health.pid -and [int]$health.pid -eq [int]$script:managedProc.Id))) {
+            return $health
+        }
         Start-Sleep -Milliseconds 400
     }
     return $null
