@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  buildCliArgs,
   buildHandoffPrompt,
+  defaultRunCli,
   loadBridgeConfig,
   createDispatcher,
 } from '../../server/secretary/dispatcher.mjs';
@@ -286,6 +288,94 @@ describe('Alpha secretary 3-tier Antigravity dispatcher', () => {
       assert.ok(res.handoffPrompt.includes('Green (Operator)'));
       assert.ok(res.handoffPrompt.includes('CONTENT'));
       assert.ok(res.handoffPrompt.includes('Render TikTok video clip'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('buildCliArgs orders flags before --print=<prompt> and defaultRunCli parses JSON stdout via injected execFileFn', async () => {
+    const prompt = 'Workspace: D:\\AI\\Repos_Tools\\sentai-studio\nRanger: Blue (Builder)\n\nFix routing';
+    const ws = 'D:\\AI\\Repos_Tools\\sentai-studio';
+
+    assert.deepEqual(buildCliArgs({ workspace: ws }, prompt), [
+      '--output-format',
+      'json',
+      '--add-dir',
+      ws,
+      `--print=${prompt}`,
+    ]);
+    assert.deepEqual(buildCliArgs({}, prompt), [
+      '--output-format',
+      'json',
+      `--print=${prompt}`,
+    ]);
+
+    const invocations = [];
+    const okRes = await defaultRunCli({ workspace: ws }, prompt, (cmd, args, opts, cb) => {
+      invocations.push({ cmd, args, opts });
+      cb(null, JSON.stringify({ conversationId: 'conv-agy-42' }), '');
+    });
+
+    assert.equal(invocations.length, 1);
+    assert.equal(invocations[0].cmd, 'agy');
+    assert.deepEqual(invocations[0].args, [
+      '--output-format',
+      'json',
+      '--add-dir',
+      ws,
+      `--print=${prompt}`,
+    ]);
+    assert.equal(invocations[0].args.at(-1), `--print=${prompt}`);
+    assert.equal(invocations[0].opts.timeout, 10_000);
+    assert.equal(invocations[0].opts.windowsHide, true);
+    assert.deepEqual(okRes, { ok: true, conversationId: 'conv-agy-42' });
+
+    const nonJsonRes = await defaultRunCli({}, prompt, (_cmd, _args, _opts, cb) => {
+      cb(null, 'not-json-output', '');
+    });
+    assert.deepEqual(nonJsonRes, { ok: true });
+
+    const errRes = await defaultRunCli({}, prompt, (_cmd, _args, _opts, cb) => {
+      cb(new Error('exit 1'), '', 'agy error stderr');
+    });
+    assert.deepEqual(errRes, { ok: false, error: 'agy error stderr' });
+  });
+
+  test('Tier 1 (local_api): HTTP 200 with invalid/throwing JSON body still succeeds without falling through to Tier 2', async () => {
+    const dir = makeTempDir();
+    try {
+      let cliCalled = false;
+      const dispatcher = createDispatcher({
+        dataDir: dir,
+        env: {
+          ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42100',
+          ANTIGRAVITY_CSRF_TOKEN: 'tok-abc',
+        },
+        fetchFn: async () => ({
+          ok: true,
+          status: 200,
+          async json() {
+            throw new SyntaxError('Unexpected end of JSON input');
+          },
+        }),
+        runCli: async () => {
+          cliCalled = true;
+          return { ok: true, conversationId: 'should-not-run' };
+        },
+      });
+
+      const res = await dispatcher.dispatch({
+        prompt: 'Verify empty 200 body handling',
+        workspace: 'D:\\AI\\Repos_Tools\\sentai-studio',
+        ranger: 'blue',
+      });
+
+      assert.equal(cliCalled, false);
+      assert.equal(res.ok, true);
+      assert.equal(res.tier, 'local_api');
+      assert.equal(res.status, 'active');
+      assert.equal(res.conversationId, undefined);
+      assert.ok(res.handoffPrompt.includes('Verify empty 200 body handling'));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

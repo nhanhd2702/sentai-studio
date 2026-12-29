@@ -6,7 +6,8 @@ import { el } from '../core/env.js';
 import { icon } from './icons.js';
 import { toast } from './activity.js';
 import { avatar } from './chat-avatars.js';
-import { who } from './group-chat.js';
+import { dn, sessions } from '../people/workers.js';
+import { chatSay, who } from './group-chat.js';
 import { TOKEN } from '../net/live.js';
 import { t as tr, locale } from '../../i18n/index.js';
 
@@ -44,21 +45,41 @@ export async function shrink(file) {
   return url;
 }
 
-/** Opens the sheet inside the chat window; to: { sid } (a conversation) or { dir } (a folder) to start with; text. */
+const dirOf = (s) => String(s?.cwd || s?.dir || '').trim();
+const projectBase = (dir) => {
+  const clean = String(dir || '').trim().replace(/[\\/]+$/, '');
+  const parts = clean.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || clean;
+};
+
+/** Opens the sheet inside the chat window; to: { id } / { sid } (a conversation) or { dir } (a folder) to start with; text. */
 export async function openTaskSheet(host, { to = null, text = '' } = {}) {
   sheet?.remove();
   let stopMic = null;
-  const r = await fetch(`/api/tasks${q()}`).then((x) => x.json()).catch(() => null);
+  const liveSessions = [...sessions.values()]
+    .filter(Boolean)
+    .sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0))
+    .map((s) => {
+      const id = s.id || s.sid;
+      const sid = s.sid || s.id;
+      const dir = dirOf(s);
+      return { id, sid, dir, name: dn(s) || sid || id, project: s.project || projectBase(dir) || dir };
+    });
+  const seenDirs = new Set();
+  const projects = [];
+  for (const s of liveSessions) {
+    if (!s.dir || seenDirs.has(s.dir)) continue;
+    seenDirs.add(s.dir);
+    projects.push({ dir: s.dir, name: s.project || s.dir });
+  }
   sheet = el('div', 'zc-task'); sheet.setAttribute('role', 'dialog'); sheet.setAttribute('aria-label', tr('chat.task.title'));
   const head = el('div', 'zc-task-head'), close = el('button', 'zc-ib'); close.type = 'button'; close.title = tr('chat.close'); close.append(icon('x'));
   close.addEventListener('click', () => { stopMic?.(); sheet.remove(); sheet = null; });
   head.append(el('b', null, `📋 ${tr('chat.task.title')}`), close);
   sheet.append(head);
-  if (!r?.ok) { sheet.append(el('p', 'zc-task-note', tr('drawer.unreachable'))); host.append(sheet); return; }
-  if (!r.allowed) { sheet.append(el('p', 'zc-task-note', tr('chat.task.notAllowed'))); host.append(sheet); return; }
-  // who it goes to: the conversations (their folder), then "a new one in…" each folder
-  const toSid = to?.id ? r.sessions.find((s) => s.id === to.id)?.sid : to?.sid;
-  let pick = toSid ? { sid: toSid } : to?.dir ? { dir: to.dir } : r.sessions[0] ? { sid: r.sessions[0].sid } : r.projects[0] ? { dir: r.projects[0].dir } : null;
+  // who it goes to: active conversations, unique workspaces, or auto/empty workspace
+  const matched = to?.id ? liveSessions.find((s) => s.id === to.id) : to?.sid ? liveSessions.find((s) => s.sid === to.sid) : null;
+  let pick = matched ? { sid: matched.sid, dir: matched.dir } : to?.dir ? { dir: String(to.dir).trim() } : liveSessions[0] ? { sid: liveSessions[0].sid, dir: liveSessions[0].dir } : { dir: '' };
   const list = el('div', 'zc-task-list');
   const option = (key, label, sub, face, sel) => {
     const b = el('button', `zc-task-o${sel ? ' is-on' : ''}`); b.type = 'button';
@@ -66,10 +87,13 @@ export async function openTaskSheet(host, { to = null, text = '' } = {}) {
     b.addEventListener('click', () => { pick = key; for (const x of list.querySelectorAll('.zc-task-o')) x.classList.toggle('is-on', x === b); sync(); });
     return b;
   };
-  if (r.sessions.length) list.append(el('small', 'zc-task-h', tr('chat.task.conversations')));
-  for (const s of r.sessions) list.append(option({ sid: s.sid }, s.name, `📁 ${s.dir}`, avatar({ ...(who(s.id) || {}), key: s.id, name: s.name }, 30), pick?.sid === s.sid));
-  if (r.projects.length) list.append(el('small', 'zc-task-h', tr('chat.task.newIn')));
-  for (const p of r.projects) { const f = el('span', 'zc-task-folder', '📁'); list.append(option({ dir: p.dir }, p.name, p.dir, f, pick?.dir === p.dir && !pick.sid)); }
+  if (liveSessions.length) list.append(el('small', 'zc-task-h', tr('chat.task.conversations')));
+  for (const s of liveSessions) list.append(option({ sid: s.sid, dir: s.dir }, s.name, s.dir ? `📁 ${s.dir}` : tr('ui.activityPanel.kanban.workspaceAuto'), avatar({ ...(who(s.id) || {}), key: s.id, name: s.name }, 30), pick?.sid === s.sid));
+  if (projects.length) list.append(el('small', 'zc-task-h', tr('chat.task.newIn')));
+  for (const p of projects) { const f = el('span', 'zc-task-folder', '📁'); list.append(option({ dir: p.dir }, p.name, p.dir, f, pick?.dir === p.dir && !pick.sid)); }
+  list.append(option({ dir: '' }, tr('ui.activityPanel.kanban.workspaceAuto'), tr('ui.activityPanel.kanban.noWorkspace'), el('span', 'zc-task-folder', '✨'), !pick?.sid && !pick?.dir));
+  const wsInput = el('input', 'zc-more-in'); wsInput.type = 'text'; wsInput.placeholder = tr('ui.activityPanel.kanban.workspaceCustomPlaceholder');
+  wsInput.addEventListener('keydown', (e) => e.stopPropagation());
   // what to do: typed or spoken, and photos
   const field = el('textarea', 'zc-task-in'); field.rows = 4; field.maxLength = 4000; field.placeholder = tr('chat.task.placeholder'); field.value = text;
   field.addEventListener('keydown', (e) => e.stopPropagation());
@@ -83,16 +107,49 @@ export async function openTaskSheet(host, { to = null, text = '' } = {}) {
   cam.addEventListener('click', () => file.click());
   const tools = el('div', 'zc-task-tools'); tools.append(mic, cam, file);
   const go = el('button', 'zc-task-go', tr('chat.task.send')); go.type = 'button';
-  const sync = () => { go.disabled = !pick || !field.value.trim(); };
+  const sync = () => { go.disabled = !field.value.trim(); };
   field.addEventListener('input', sync);
   go.addEventListener('click', async () => {
+    const prompt = field.value.trim();
+    if (!prompt) return;
+    const selectedDir = String(wsInput.value || '').trim() || String(pick?.dir || '').trim();
     stopMic?.(); stopMic = null; go.disabled = true; go.textContent = tr('chat.task.sending');
-    const res = await fetch(`/api/tasks${q()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...pick, text: field.value, images: photos, fresh: !!pick.dir }) }).then((x) => x.json()).catch(() => null);
-    if (res?.ok) { toast(tr('chat.task.started'), 5000); sheet.remove(); sheet = null; return; }
-    toast(res?.message || tr('drawer.unreachable'), 6000); go.textContent = tr('chat.task.send'); sync();
+    let httpOk = false;
+    let res = null;
+    try {
+      const resp = await fetch(`/api/tasks${q()}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt, workspace: selectedDir, source: 'chat' }),
+      });
+      httpOk = resp.ok;
+      res = await resp.json().catch(() => null);
+    } catch {
+      httpOk = false;
+      res = null;
+    }
+    if (httpOk && res?.ok) {
+      const tk = res.task;
+      if (tk) {
+        const tierKey = tk.dispatchTier === 'local_api' || tk.dispatchTier === 'cli' ? tk.dispatchTier : 'handoff';
+        const statusKey = ['queued', 'active', 'attention', 'done'].includes(tk.status) ? tk.status : 'queued';
+        const tier = tr(`ui.activityPanel.kanban.tiers.${tierKey}`);
+        const status = tr(`ui.activityPanel.kanban.cols.${statusKey}`);
+        const ranger = String(tk.ranger || 'blue').toUpperCase();
+        toast(tr('ui.activityPanel.kanban.created', { ranger, tier, id: tk.id }), 5000);
+        chatSay('Alpha', tr('ui.activityPanel.kanban.chatConfirm', { id: tk.id, ranger, tier, status }));
+      } else {
+        toast(tr('chat.task.started'), 5000);
+      }
+      sheet.remove(); sheet = null;
+      return;
+    }
+    const err = res?.error || res?.message || 'request_failed';
+    toast(tr('ui.activityPanel.kanban.createFailed', { err }), 6000);
+    go.textContent = tr('chat.task.send');
+    sync();
   });
-  sheet.append(list, field, thumbs, tools, el('p', 'zc-task-note', tr('chat.task.note')), go);
-  if (r.running.length) sheet.append(el('p', 'zc-task-note', tr('chat.task.running', { n: r.running.length })));
+  sheet.append(list, wsInput, field, thumbs, tools, el('p', 'zc-task-note', tr('chat.task.note')), go);
   host.append(sheet);
   sync(); setTimeout(() => field.focus({ preventScroll: true }), 50);
 }

@@ -24,7 +24,7 @@ import { denyCard, denyPeek } from './denied-card.js';
 import { cacheWords } from './cache-words.js';
 import { TOKEN } from '../net/live.js';
 import { pushOn, pushState, pushTest } from './notify.js';
-import { REACTIONS, byId, chat, chatSend, chatSendPhoto, onChat, people, react, recall, rsvp, setOpen, vote, who } from './group-chat.js';
+import { REACTIONS, byId, chat, chatSay, chatSend, chatSendPhoto, onChat, people, react, recall, rsvp, setOpen, vote, who } from './group-chat.js';
 import { coach, numberTasks } from '../../shared/prompt-coach.js';
 import { t as tr, lang, locale } from '../../i18n/index.js';
 
@@ -390,12 +390,20 @@ function setReply(m) {
 }
 function send() {
   const v = input.value; input.value = ''; syncBar(); mentionEl.hidden = true; input.style.height = '';
-  if (steerTo && v.trim()) { const to = steerTo; setSteer(null); steerSend(to, v.trim()); drawCoach(); return; }
-  if (target && (v.trim() || attach.length)) { sendTo(v.trim() || tr('chat.to.photoOnly')); setReply(null); drawCoach(); return; }
-  if (v.trim()) chatSend(v, { replyTo: replyTo?.id });
+  const trimmed = v.trim();
+  if (/^(\/task\s+|@alpha\b)/i.test(trimmed)) {
+    if (steerTo) setSteer(null);
+    chatSend(trimmed, { replyTo: replyTo?.id });
+    setReply(null);
+    drawCoach();
+    return;
+  }
+  if (steerTo && trimmed) { const to = steerTo; setSteer(null); steerSend(to, trimmed); drawCoach(); return; }
+  if (target && (trimmed || attach.length)) { sendTo(trimmed || tr('chat.to.photoOnly')); setReply(null); drawCoach(); return; }
+  if (trimmed) chatSend(v, { replyTo: replyTo?.id });
   setReply(null);
   // @ a conversation: give it this as work? (one tap opens the sheet with it filled in: its folder, photos, send)
-  const tagged = v.trim() && [...sessions.values()].sort((a, b) => dn(b).length - dn(a).length).find((s) => v.includes(`@${dn(s)}`));
+  const tagged = trimmed && [...sessions.values()].filter((s) => dn(s).toLowerCase() !== 'alpha').sort((a, b) => dn(b).length - dn(a).length).find((s) => v.includes(`@${dn(s)}`));
   if (tagged) setTimeout(() => {
     const ask = el('div', 'zc-ask'), yes = el('button', 'zc-ask-yes', tr('chat.task.askYes')), no = el('button', 'zc-ask-no', tr('chat.task.askNo'));
     yes.type = no.type = 'button';
@@ -635,41 +643,50 @@ function convItems(items) {
   }
   return out;
 }
-// the list: the group, then each conversation open now (its folder, what it's doing)
-async function openPick() {
+// the list: the group, then each live conversation and unique workspace from the sessions Map
+function openPick() {
   if (!pickEl.hidden) { pickEl.hidden = true; return; }
   mentionEl.hidden = moreEl.hidden = stickersEl.hidden = true;
-  pickEl.replaceChildren(el('small', 'zc-to-h', tr('chat.to.pick'))); pickEl.hidden = false;
-  const r = await fetch(`/api/tasks${tq()}`).then((x) => x.json()).catch(() => null);
-  const opt = (face, title, sub, on, pick, off) => {
-    const b = el('button', `zc-to-o${on ? ' is-sel' : ''}`); b.type = 'button'; b.disabled = !!off;
+  const opt = (face, title, sub, on, pick) => {
+    const b = el('button', `zc-to-o${on ? ' is-sel' : ''}`); b.type = 'button';
     const t = el('span', 'zc-men-t'); t.append(el('b', null, title), el('small', null, sub)); b.append(face, t);
     b.addEventListener('click', pick); return b;
   };
   const items = [opt(el('span', 'zc-to-group', '💬'), tr('chat.to.group'), tr('chat.to.groupSub'), !target, () => setTarget(null))];
-  if (r?.ok && !r.allowed) items.push(el('p', 'zc-to-note', tr('chat.to.notAllowed')));
   items.push(el('small', 'zc-to-h', tr('chat.to.sessions')));
-  const list = r?.sessions || [];
-  if (!list.length) items.push(el('p', 'zc-to-note', r ? tr('chat.to.none') : tr('drawer.unreachable')));
-  for (const s of list) {
-    const folder = s.dir.split('/').slice(-2).join('/'), st = tr(s.status === 'rest' ? 'chat.memberRest' : s.status === 'wait' ? 'chat.memberWait' : 'chat.memberWork');
+  const live = [...sessions.values()].filter(Boolean).sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+  if (!live.length) items.push(el('p', 'zc-to-note', tr('chat.to.none')));
+  const seenDirs = new Set();
+  const projects = [];
+  for (const s of live) {
+    const id = s.id || s.sid;
+    const sid = s.sid || s.id;
+    const dir = dirOf(s);
+    const name = dn(s) || sid || id;
+    const folder = folderOf(s);
+    if (dir && !seenDirs.has(dir)) {
+      seenDirs.add(dir);
+      projects.push({ dir, name: s.project || projectBase(dir) || dir, folder });
+    }
+    const st = statusOf(s);
     const cw = s.status === 'work' ? '' : cacheWords(s.cache, 'chat').text;   // (at work it is warm anyway)
-    const o = opt(avatar(faceOf(s.id, s.name), 30), s.name, `📁 ${folder} · ${st}${cw ? ` · ${cw}` : ''}`, target?.sid === s.sid, () => { setTarget({ id: s.id, sid: s.sid, name: s.name, folder }); input.focus(); }, r && !r.allowed);
-    o.dataset.sid = s.sid;
+    const sub = [folder ? `📁 ${folder}` : '', st, cw].filter(Boolean).join(' · ');
+    const o = opt(avatar(faceOf(id, name), 30), name, sub, target?.sid === sid, () => { setTarget({ id, sid, dir, name, folder }); input.focus(); });
+    o.dataset.sid = sid;
     const see = el('span', 'zc-to-see', '📜'); see.title = tr('chat.conv.open');
-    see.addEventListener('click', (e) => { e.stopPropagation(); pickEl.hidden = true; openConv({ id: s.id, sid: s.sid, name: s.name, folder }); });
+    see.addEventListener('click', (e) => { e.stopPropagation(); pickEl.hidden = true; openConv({ id, sid, name, folder }); });
     o.append(see); items.push(o);
   }
-  // a new conversation in a project (the folders sessions have worked in, the latest first): Agent starts fresh there
-  if (r?.projects?.length) {
+  // unique workspaces discovered from active sessions
+  if (projects.length) {
     items.push(el('small', 'zc-to-h', tr('chat.to.newTitle')));
-    for (const p of r.projects) {
-      const folder = p.dir.split('/').slice(-2).join('/');
-      const o = opt(el('span', 'zc-to-group zc-to-proj', '📁'), p.name, p.dir, target?.dir === p.dir, () => { setTarget({ dir: p.dir, name: p.name, folder, fresh: true }); input.focus(); }, r && !r.allowed);
+    for (const p of projects) {
+      const o = opt(el('span', 'zc-to-group zc-to-proj', '📁'), p.name, p.dir, target?.dir === p.dir && !target?.sid, () => { setTarget({ dir: p.dir, name: p.name, folder: p.folder, fresh: true }); input.focus(); });
       o.dataset.dir = p.dir; o.append(el('i', 'zc-to-pill', tr('chat.to.newPill'))); items.push(o);
     }
   }
   pickEl.replaceChildren(...items);
+  pickEl.hidden = false;
 }
 /* ---------- "Chen lời giữa chừng": a note for a conversation while it works ("sửa luôn test", "sai file rồi, dừng"), from its
    card's 💬 or when "To" finds it busy; Agent reads it between two steps, or it goes once it is done (server: POST
@@ -699,18 +716,41 @@ function askSteer(to, text) {
   body.append(ask); body.scrollTop = body.scrollHeight;
 }
 async function sendTo(text) {
-  const to = target, images = attach.slice(), body = to.dir ? { dir: to.dir, text, images, chat: true, fresh: !!to.fresh } : { sid: to.sid, text, images, chat: true };
+  const to = target, images = attach.slice();
+  const workspace = String(to?.dir || dirOf(sessions.get(to?.id)) || '').trim();
   attach = []; drawAttach();
-  const r = await fetch(`/api/tasks${tq()}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json()).catch(() => null);
-  if (!r?.ok && images.length) { attach = images; drawAttach(); }   // (not sent: the photos stay)
-  if (r?.ok) {
+  let httpOk = false;
+  let r = null;
+  try {
+    const resp = await fetch(`/api/tasks${tq()}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: text, workspace, source: 'chat' }),
+    });
+    httpOk = resp.ok;
+    r = await resp.json().catch(() => null);
+  } catch {
+    httpOk = false;
+    r = null;
+  }
+  if (!(httpOk && r?.ok) && images.length) { attach = images; drawAttach(); }   // (not sent: the photos stay)
+  if (httpOk && r?.ok && r.task) {
+    const tk = r.task;
+    const tierKey = tk.dispatchTier === 'local_api' || tk.dispatchTier === 'cli' ? tk.dispatchTier : 'handoff';
+    const statusKey = ['queued', 'active', 'attention', 'done'].includes(tk.status) ? tk.status : 'queued';
+    const tier = tr(`ui.activityPanel.kanban.tiers.${tierKey}`);
+    const status = tr(`ui.activityPanel.kanban.cols.${statusKey}`);
+    const ranger = String(tk.ranger || 'blue').toUpperCase();
+    toast(tr('ui.activityPanel.kanban.created', { ranger, tier, id: tk.id }));
+    chatSay('Alpha', tr('ui.activityPanel.kanban.chatConfirm', { id: tk.id, ranger, tier, status }));
     if (conv) setTimeout(() => { if (conv) conv.sig = ''; }, 1500);   // (the conversation screen: drawn again with it)
     if (to.fresh && target === to) setTarget({ ...to, fresh: false });   // (what you write next carries on that new conversation)
     notifyNudge();
     return;
   }
-  if ((r?.code === 'busy' || r?.code === 'macBusy') && !to.fresh) { askSteer(to, text); return; }   // (at work: cut in?)
-  toast(r?.code === 'notAllowed' ? tr('chat.to.notAllowed') : r?.message || tr('drawer.unreachable'), 7000);
+  const err = r?.error || r?.message || 'request_failed';
+  toast(tr('ui.activityPanel.kanban.createFailed', { err }), 7000);
+  chatSay('Alpha', tr('ui.activityPanel.kanban.chatError', { err }));
   if (!input.value) { input.value = text; syncBar(); }   // (nothing lost: back in the input)
 }
 // on a phone that could get notifications but doesn't: a bar at the top of the chat (one tap turns them on; an iPhone is
@@ -741,7 +781,9 @@ async function notifyNudge() {
   if (st === 'off' || st === 'install') toast(tr(st === 'off' ? 'chat.to.nudgeOn' : 'chat.to.nudgeInstall'), 9000);
 }
 // a session's project folder, short (its last two parts), and what it's doing now
-const folderOf = (s) => { const d = String(s?.dir || '').replace(/\/+$/, ''); return d.split('/').slice(-2).join('/') || d; };
+const dirOf = (s) => String(s?.cwd || s?.dir || '').trim();
+const projectBase = (dir) => { const clean = String(dir || '').trim().replace(/[\\/]+$/, ''); const parts = clean.split(/[\\/]/).filter(Boolean); return parts[parts.length - 1] || clean; };
+const folderOf = (s) => { const d = dirOf(s).replace(/[\\/]+$/, ''); const parts = d.split(/[\\/]/).filter(Boolean); return parts.slice(-2).join('/') || d; };
 const statusOf = (s) => tr(s.status === 'rest' ? 'chat.memberRest' : s.status === 'wait' ? 'chat.memberWait' : 'chat.memberWork');
 // @: every conversation (not only those in the office now), newest first, with its folder and what it's doing; one with
 // Remote Control also gets "Giao việc ↗", which opens it in the Agent app (the real way to give it work)

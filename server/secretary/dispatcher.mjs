@@ -120,22 +120,36 @@ function extractConversationId(payload) {
 }
 
 /**
+ * Build CLI arguments for `agy`, placing flags before `--print=<prompt>` so
+ * `--print` never consumes subsequent flags as its prompt.
+ *
+ * @param {{ workspace?: string }} [task]
+ * @param {string} [handoffPrompt]
+ * @returns {string[]}
+ */
+export function buildCliArgs(task, handoffPrompt) {
+  const workspace = nonEmptyString(task?.workspace);
+  return [
+    '--output-format',
+    'json',
+    ...(workspace ? ['--add-dir', workspace] : []),
+    `--print=${String(handoffPrompt ?? '')}`,
+  ];
+}
+
+/**
  * Default Tier 2 CLI runner invoking `agy` with a strict 10s timeout.
  *
  * @param {{ workspace?: string }} task
  * @param {string} handoffPrompt
+ * @param {typeof execFile} [execFileFn]
  * @returns {Promise<{ ok: boolean, conversationId?: string, error?: string }>}
  */
-export function defaultRunCli(task, handoffPrompt) {
-  const args = ['--print', '--output-format', 'json'];
-  const workspace = nonEmptyString(task?.workspace);
-  if (workspace) {
-    args.push('--add-dir', workspace);
-  }
-  args.push(handoffPrompt);
+export function defaultRunCli(task, handoffPrompt, execFileFn = execFile) {
+  const args = buildCliArgs(task, handoffPrompt);
 
   return new Promise((resolve) => {
-    execFile('agy', args, { timeout: CLI_TIMEOUT_MS, windowsHide: true }, (err, stdout, stderr) => {
+    execFileFn('agy', args, { timeout: CLI_TIMEOUT_MS, windowsHide: true }, (err, stdout, stderr) => {
       if (err) {
         const msg = nonEmptyString(stderr) || err.message || 'agy CLI failed';
         resolve({ ok: false, error: msg });
@@ -211,7 +225,14 @@ export function createDispatcher({
           });
 
           if (res && res.ok) {
-            const data = typeof res.json === 'function' ? await res.json() : {};
+            let data = {};
+            if (typeof res.json === 'function') {
+              try {
+                data = await res.json();
+              } catch {
+                data = {};
+              }
+            }
             const conversationId = extractConversationId(data);
             return {
               ok: true,
